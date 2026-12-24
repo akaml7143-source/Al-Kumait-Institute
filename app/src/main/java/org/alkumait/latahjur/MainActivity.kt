@@ -198,16 +198,15 @@ private fun WelcomeScreen(onEnter: () -> Unit) {
                         .clip(RoundedCornerShape(40.dp))
                         .background(Color.White.copy(alpha = 0.17f))
                         .border(1.dp, Gold.copy(alpha = 0.9f), RoundedCornerShape(40.dp))
-                        .clickable(onClick = onEnter)
                         .onSizeChanged { trackWidthPx = it.width },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("اسحب للدخول", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Box(
-                        modifier = Modifier.align(Alignment.CenterEnd)
+                        modifier = Modifier.align(Alignment.CenterStart)
                             .offset {
                                 val maxOffset = (trackWidthPx - thumbWidthPx).coerceAtLeast(0f)
-                                IntOffset(x = (-dragProgress * maxOffset).roundToInt(), y = 0)
+                                IntOffset(x = (dragProgress * maxOffset).roundToInt(), y = 0)
                             }
                             .size(52.dp)
                             .clip(RoundedCornerShape(50))
@@ -217,7 +216,7 @@ private fun WelcomeScreen(onEnter: () -> Unit) {
                                     onHorizontalDrag = { change, dragAmount ->
                                         change.consume()
                                         val range = (trackWidthPx - thumbWidthPx).coerceAtLeast(1f)
-                                        dragProgress = (dragProgress - dragAmount / range).coerceIn(0f, 1f)
+                                        dragProgress = (dragProgress + dragAmount / range).coerceIn(0f, 1f)
                                     },
                                     onDragEnd = {
                                         if (dragProgress >= 0.62f) onEnter() else dragProgress = 0f
@@ -232,7 +231,7 @@ private fun WelcomeScreen(onEnter: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("حرّك السهم إلى اليسار للدخول", color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
+            Text("حرّك السهم إلى اليمين للدخول", color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
         }
     }
 }
@@ -409,15 +408,34 @@ private fun AdminHome(db: AppDb, onLogout: () -> Unit) {
                 else -> SettingsScreen()
             }
         }
-        NavigationBar(containerColor = Petrol) {
-            val tabs = listOf("الرئيسية", "الجدول", "القراء", "التقارير", "الإعدادات")
-            tabs.forEach { item ->
-                NavigationBarItem(
-                    selected = tab == item,
-                    onClick = { tab = item },
-                    icon = { Text(when (item) { "الرئيسية" -> "⌂"; "الجدول" -> "▦"; "القراء" -> "♙"; "التقارير" -> "▤"; else -> "⚙" }, color = if (tab == item) Gold else Color.White) },
-                    label = { Text(item, fontSize = 10.sp, color = Color.White) }
-                )
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            NavigationBar(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                    .background(Color(0xB91A302A))
+                    .border(1.dp, Gold.copy(alpha = 0.48f), RoundedCornerShape(28.dp)),
+                containerColor = Color.Transparent,
+                contentColor = Color.White,
+                tonalElevation = 0.dp
+            ) {
+                val tabs = listOf("الرئيسية", "الجدول", "القراء", "التقارير", "الإعدادات")
+                tabs.forEach { item ->
+                    NavigationBarItem(
+                        selected = tab == item,
+                        onClick = { tab = item },
+                        icon = { Text(when (item) { "الرئيسية" -> "⌂"; "الجدول" -> "▦"; "القراء" -> "♙"; "التقارير" -> "▤"; else -> "⚙" }, color = if (tab == item) Gold else Color.White) },
+                        label = { Text(item, fontSize = 10.sp, color = Color.White) },
+                        colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                            selectedIconColor = Gold,
+                            selectedTextColor = Gold,
+                            indicatorColor = Color.White.copy(alpha = 0.12f),
+                            unselectedIconColor = Color.White,
+                            unselectedTextColor = Color.White
+                        )
+                    )
+                }
             }
         }
     }
