@@ -3,6 +3,7 @@
     <application
         android:allowBackup="false"
         android:label="لا تهجر"
+        android:icon="@drawable/ic_app"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true">
