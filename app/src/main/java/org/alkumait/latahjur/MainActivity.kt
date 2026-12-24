@@ -763,7 +763,6 @@ private fun AddReaderDialog(db: AppDb, onDismiss: () -> Unit, onSaved: () -> Uni
     )
 }
 
-@Composable
 private fun formattedScheduleDate(value: String): String {
     return try {
         val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(value)
