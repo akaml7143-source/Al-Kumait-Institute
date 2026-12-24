@@ -349,22 +349,46 @@ private fun AddReaderDialog(db: AppDb, onDismiss: () -> Unit, onSaved: () -> Uni
 @Composable
 private fun ScheduleScreen(db: AppDb, readers: List<ReaderRow>, assignments: List<AssignmentRow>, onChanged: () -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
+    var showAuto by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<AssignmentRow?>(null) }
+    var search by remember { mutableStateOf("") }
+    val activeReaders = readers.filter { it.active }
+    val visible = assignments.filter {
+        search.isBlank() ||
+            it.date.contains(search, ignoreCase = true) ||
+            it.pageOne.toString().contains(search) ||
+            it.pageTwo.toString().contains(search) ||
+            it.readerOneName.contains(search, ignoreCase = true) ||
+            it.readerTwoName.contains(search, ignoreCase = true)
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            PageTitle("جدول الختمة", "التكليفات اليومية حسب التاريخ والصفحة")
-            Button(onClick = { showAdd = true }, enabled = readers.count { it.active } >= 2) { Text("تكليف جديد") }
+        PageTitle("جدول الختمة", "التكليفات اليومية حسب التاريخ والصفحة")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { showAdd = true }, enabled = activeReaders.size >= 2, modifier = Modifier.weight(1f)) { Text("تكليف يدوي") }
+            OutlinedButton(onClick = { showAuto = true }, enabled = activeReaders.size >= 2, modifier = Modifier.weight(1f)) { Text("توزيع تلقائي") }
         }
-        if (readers.count { it.active } < 2) {
-            Text("أضف قارئين نشطين على الأقل لإنشاء تكليف يومي.", color = Ink)
+        if (activeReaders.size < 2) {
+            Text("أضف قارئين نشطين على الأقل لإنشاء التكليفات.", color = Ink)
         }
-        if (assignments.isEmpty()) {
-            Text("لا توجد تكليفات بعد. أنشئ أول توزيع للصفحات.", color = Ink)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            label = { Text("بحث بالتاريخ أو الصفحة أو اسم القارئ") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        Spacer(Modifier.height(8.dp))
+        if (visible.isEmpty()) {
+            Text(if (assignments.isEmpty()) "لا توجد تكليفات بعد. أضف تكليفاً يدوياً أو استخدم التوزيع التلقائي." else "لا توجد نتائج مطابقة للبحث.", color = Ink)
         } else {
-            assignments.forEach { a ->
+            visible.forEach { a ->
                 Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(a.date, color = Petrol, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(a.date, color = Petrol, fontWeight = FontWeight.Bold)
+                            TextButton(onClick = { editing = a }) { Text("تعديل") }
+                        }
                         AssignmentLine("الصفحة " + a.pageOne, a.readerOneName, a.doneOne)
                         AssignmentLine("الصفحة " + a.pageTwo, a.readerTwoName, a.doneTwo)
                     }
@@ -372,7 +396,48 @@ private fun ScheduleScreen(db: AppDb, readers: List<ReaderRow>, assignments: Lis
             }
         }
     }
-    if (showAdd) AddAssignmentDialog(db, readers.filter { it.active }, onDismiss = { showAdd = false }, onSaved = { showAdd = false; onChanged() })
+    if (showAdd) AddAssignmentDialog(db, activeReaders, onDismiss = { showAdd = false }, onSaved = { showAdd = false; onChanged() })
+    if (showAuto) AutoDistributionDialog(db, activeReaders, onDismiss = { showAuto = false }, onSaved = { showAuto = false; onChanged() })
+    editing?.let { assignment ->
+        AddAssignmentDialog(db, activeReaders, initial = assignment, onDismiss = { editing = null }, onSaved = { editing = null; onChanged() })
+    }
+}
+
+@Composable
+private fun AutoDistributionDialog(
+    db: AppDb,
+    readers: List<ReaderRow>,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit
+) {
+    var startDate by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
+    var startPage by remember { mutableStateOf("1") }
+    var endPage by remember { mutableStateOf("604") }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("التوزيع التلقائي للصفحات") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("يوزّع التطبيق صفحتين يومياً على قارئين مختلفين، ويدوّر الأسماء لتحقيق توزيع متوازن.")
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = startDate, onValueChange = { startDate = it }, label = { Text("تاريخ البداية YYYY-MM-DD") }, singleLine = true)
+                OutlinedTextField(value = startPage, onValueChange = { startPage = it.filter(Char::isDigit).take(3) }, label = { Text("من الصفحة") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(value = endPage, onValueChange = { endPage = it.filter(Char::isDigit).take(3) }, label = { Text("إلى الصفحة") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                Text("القراء النشطون: " + readers.size, color = Petrol, fontSize = 12.sp)
+                if (error.isNotBlank()) Text(error, color = Color.Red, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                try {
+                    db.addAutoAssignments(startDate, startPage.toInt(), endPage.toInt(), readers)
+                    onSaved()
+                } catch (e: Exception) { error = e.message ?: "تعذر إنشاء التوزيع" }
+            }) { Text("إنشاء الجدول") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
 }
 
 @Composable
@@ -401,16 +466,22 @@ private fun ReaderSelector(label: String, readers: List<ReaderRow>, selectedId: 
 }
 
 @Composable
-private fun AddAssignmentDialog(db: AppDb, readers: List<ReaderRow>, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    var date by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
-    var pageOne by remember { mutableStateOf("") }
-    var pageTwo by remember { mutableStateOf("") }
-    var firstId by remember { mutableStateOf(readers.firstOrNull()?.id ?: 0L) }
-    var secondId by remember { mutableStateOf(readers.getOrNull(1)?.id ?: 0L) }
+private fun AddAssignmentDialog(
+    db: AppDb,
+    readers: List<ReaderRow>,
+    initial: AssignmentRow? = null,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit
+) {
+    var date by remember { mutableStateOf(initial?.date ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
+    var pageOne by remember { mutableStateOf(initial?.pageOne?.toString() ?: "") }
+    var pageTwo by remember { mutableStateOf(initial?.pageTwo?.toString() ?: "") }
+    var firstId by remember { mutableStateOf(initial?.readerOneId ?: readers.firstOrNull()?.id ?: 0L) }
+    var secondId by remember { mutableStateOf(initial?.readerTwoId ?: readers.getOrNull(1)?.id ?: 0L) }
     var error by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إنشاء تكليف يومي") },
+        title = { Text(if (initial == null) "إنشاء تكليف يومي" else "تعديل التكليف") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("التاريخ YYYY-MM-DD") }, singleLine = true)
@@ -424,10 +495,14 @@ private fun AddAssignmentDialog(db: AppDb, readers: List<ReaderRow>, onDismiss: 
         confirmButton = {
             Button(onClick = {
                 try {
-                    db.addAssignment(date, pageOne.toInt(), firstId, pageTwo.toInt(), secondId)
+                    if (initial == null) {
+                        db.addAssignment(date, pageOne.toInt(), firstId, pageTwo.toInt(), secondId)
+                    } else {
+                        db.updateAssignment(initial.id, date, pageOne.toInt(), firstId, pageTwo.toInt(), secondId)
+                    }
                     onSaved()
                 } catch (e: Exception) { error = e.message ?: "تحقق من البيانات" }
-            }) { Text("اعتماد التكليف") }
+            }) { Text(if (initial == null) "اعتماد التكليف" else "حفظ التعديل") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
