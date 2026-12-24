@@ -1,0 +1,257 @@
+package org.alkumait.latahjur
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.security.MessageDigest
+
+data class ReaderRow(
+    val id: Long,
+    val name: String,
+    val phone: String,
+    val active: Boolean
+)
+
+data class AssignmentRow(
+    val id: Long,
+    val date: String,
+    val pageOne: Int,
+    val readerOneId: Long,
+    val readerOneName: String,
+    val pageTwo: Int,
+    val readerTwoId: Long,
+    val readerTwoName: String,
+    val doneOne: Boolean,
+    val doneTwo: Boolean
+)
+
+data class AppStats(
+    val assignments: Int,
+    val completedPages: Int,
+    val totalPages: Int,
+    val activeReaders: Int
+)
+
+class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE readers(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                phone TEXT NOT NULL DEFAULT '',
+                pin_hash TEXT NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""".trimIndent()
+        )
+        db.execSQL(
+            """CREATE TABLE khatmas(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                start_date TEXT NOT NULL DEFAULT '',
+                end_date TEXT NOT NULL DEFAULT '',
+                start_page INTEGER NOT NULL DEFAULT 1,
+                end_page INTEGER NOT NULL DEFAULT 604,
+                status TEXT NOT NULL DEFAULT 'active'
+            )""".trimIndent()
+        )
+        db.execSQL(
+            """CREATE TABLE assignments(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                khatma_id INTEGER NOT NULL DEFAULT 1,
+                reading_date TEXT NOT NULL,
+                page_one INTEGER NOT NULL,
+                reader_one_id INTEGER NOT NULL,
+                page_two INTEGER NOT NULL,
+                reader_two_id INTEGER NOT NULL,
+                done_one INTEGER NOT NULL DEFAULT 0,
+                done_two INTEGER NOT NULL DEFAULT 0,
+                done_one_at TEXT,
+                done_two_at TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""".trimIndent()
+        )
+        db.execSQL(
+            """CREATE TABLE app_settings(
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL
+            )""".trimIndent()
+        )
+        db.execSQL(
+            """CREATE TABLE audit_log(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action TEXT NOT NULL,
+                details TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""".trimIndent()
+        )
+        db.execSQL("INSERT INTO khatmas(title, start_page, end_page) VALUES('الختمة الأولى', 1, 604)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Schema migrations must be additive; existing reading history must never be silently erased.
+    }
+
+    private fun hashPin(pin: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(pin.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    fun hasAdminPin(): Boolean {
+        readableDatabase.rawQuery(
+            "SELECT setting_value FROM app_settings WHERE setting_key='admin_pin_hash'",
+            null
+        ).use { return it.moveToFirst() }
+    }
+
+    fun setAdminPin(pin: String) {
+        require(pin.length >= 4) { "يجب أن يتكون الرمز من أربعة أرقام على الأقل" }
+        val values = ContentValues().apply {
+            put("setting_key", "admin_pin_hash")
+            put("setting_value", hashPin(pin))
+        }
+        writableDatabase.insertWithOnConflict("app_settings", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        log("إعداد المسؤول", "تم إنشاء رمز دخول المسؤول")
+    }
+
+    fun verifyAdminPin(pin: String): Boolean {
+        readableDatabase.rawQuery(
+            "SELECT setting_value FROM app_settings WHERE setting_key='admin_pin_hash'",
+            null
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getString(0) == hashPin(pin)
+        }
+    }
+
+    fun addReader(name: String, phone: String, pin: String) {
+        require(name.trim().length >= 3) { "أدخل الاسم الثلاثي للقارئ" }
+        require(pin.length >= 4) { "رمز القارئ يجب ألا يقل عن أربعة أرقام" }
+        val values = ContentValues().apply {
+            put("name", name.trim())
+            put("phone", phone.trim())
+            put("pin_hash", hashPin(pin))
+            put("active", 1)
+        }
+        val result = writableDatabase.insert("readers", null, values)
+        if (result == -1L) throw IllegalArgumentException("هذا الاسم مسجل مسبقاً")
+        log("إضافة قارئ", name.trim())
+    }
+
+    fun getReaders(activeOnly: Boolean = false): List<ReaderRow> {
+        val result = mutableListOf<ReaderRow>()
+        val where = if (activeOnly) " WHERE active=1" else ""
+        readableDatabase.rawQuery(
+            "SELECT id,name,phone,active FROM readers$where ORDER BY name COLLATE NOCASE",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                result += ReaderRow(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3) == 1)
+            }
+        }
+        return result
+    }
+
+    fun authenticateReader(name: String, pin: String): ReaderRow? {
+        readableDatabase.rawQuery(
+            "SELECT id,name,phone,active,pin_hash FROM readers WHERE name=? COLLATE NOCASE",
+            arrayOf(name.trim())
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            if (c.getInt(3) != 1 || c.getString(4) != hashPin(pin)) return null
+            return ReaderRow(c.getLong(0), c.getString(1), c.getString(2), true)
+        }
+    }
+
+    fun setReaderActive(readerId: Long, active: Boolean) {
+        val values = ContentValues().apply { put("active", if (active) 1 else 0) }
+        writableDatabase.update("readers", values, "id=?", arrayOf(readerId.toString()))
+        log(if (active) "تفعيل قارئ" else "إيقاف قارئ", readerId.toString())
+    }
+
+    fun addAssignment(date: String, pageOne: Int, readerOneId: Long, pageTwo: Int, readerTwoId: Long) {
+        require(date.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) { "اكتب التاريخ بصيغة YYYY-MM-DD" }
+        require(pageOne in 1..604 && pageTwo in 1..604) { "رقم الصفحة يجب أن يكون بين 1 و604" }
+        require(pageOne != pageTwo) { "لا يمكن تكليف القارئين بالصفحة نفسها" }
+        require(readerOneId != readerTwoId) { "اختر قارئين مختلفين لهذا اليوم" }
+        val db = writableDatabase
+        db.rawQuery(
+            "SELECT id FROM assignments WHERE page_one IN (?,?) OR page_two IN (?,?)",
+            arrayOf(pageOne.toString(), pageTwo.toString(), pageOne.toString(), pageTwo.toString())
+        ).use { if (it.moveToFirst()) throw IllegalArgumentException("إحدى الصفحتين موزعة مسبقاً في هذه الختمة") }
+        val values = ContentValues().apply {
+            put("khatma_id", 1)
+            put("reading_date", date)
+            put("page_one", pageOne)
+            put("reader_one_id", readerOneId)
+            put("page_two", pageTwo)
+            put("reader_two_id", readerTwoId)
+        }
+        val id = db.insert("assignments", null, values)
+        if (id == -1L) throw IllegalStateException("تعذر حفظ التكليف")
+        log("إضافة تكليف", "$date: $pageOne و$pageTwo")
+    }
+
+    fun getAssignments(readerId: Long? = null): List<AssignmentRow> {
+        val result = mutableListOf<AssignmentRow>()
+        val filter = if (readerId == null) "" else "WHERE a.reader_one_id=? OR a.reader_two_id=?"
+        val args = if (readerId == null) null else arrayOf(readerId.toString(), readerId.toString())
+        val sql = """
+            SELECT a.id,a.reading_date,a.page_one,a.reader_one_id,r1.name,
+                   a.page_two,a.reader_two_id,r2.name,a.done_one,a.done_two
+            FROM assignments a
+            JOIN readers r1 ON r1.id=a.reader_one_id
+            JOIN readers r2 ON r2.id=a.reader_two_id
+            $filter
+            ORDER BY a.reading_date DESC,a.id DESC
+        """.trimIndent()
+        readableDatabase.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                result += AssignmentRow(
+                    c.getLong(0), c.getString(1), c.getInt(2), c.getLong(3), c.getString(4),
+                    c.getInt(5), c.getLong(6), c.getString(7), c.getInt(8) == 1, c.getInt(9) == 1
+                )
+            }
+        }
+        return result
+    }
+
+    fun markDone(assignmentId: Long, slot: Int) {
+        require(slot == 1 || slot == 2)
+        val column = if (slot == 1) "done_one" else "done_two"
+        val timeColumn = if (slot == 1) "done_one_at" else "done_two_at"
+        writableDatabase.execSQL(
+            "UPDATE assignments SET $column=1,$timeColumn=CURRENT_TIMESTAMP WHERE id=?",
+            arrayOf(assignmentId)
+        )
+        log("تأكيد قراءة", "التكليف $assignmentId، الصفحة رقم $slot")
+    }
+
+    fun getStats(): AppStats {
+        var assignmentCount = 0
+        var complete = 0
+        var total = 0
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*),COALESCE(SUM(done_one+done_two),0),COALESCE(COUNT(*)*2,0) FROM assignments",
+            null
+        ).use { if (it.moveToFirst()) {
+            assignmentCount = it.getInt(0)
+            complete = it.getInt(1)
+            total = it.getInt(2)
+        } }
+        val readers = getReaders(activeOnly = true).size
+        return AppStats(assignmentCount, complete, total, readers)
+    }
+
+    fun clearAllDataForTestingOnly() {
+        // Intentionally not exposed in the app UI.
+    }
+
+    private fun log(action: String, details: String) {
+        val values = ContentValues().apply {
+            put("action", action)
+            put("details", details)
+        }
+        writableDatabase.insert("audit_log", null, values)
+    }
+}
