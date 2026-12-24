@@ -10,7 +10,8 @@ data class ReaderRow(
     val id: Long,
     val name: String,
     val phone: String,
-    val active: Boolean
+    val active: Boolean,
+    val email: String = ""
 )
 
 data class AssignmentRow(
@@ -33,18 +34,20 @@ data class AppStats(
     val activeReaders: Int
 )
 
-class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 1) {
+class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE readers(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                email TEXT NOT NULL DEFAULT '',
                 phone TEXT NOT NULL DEFAULT '',
                 pin_hash TEXT NOT NULL,
                 active INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""".trimIndent()
         )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_readers_email ON readers(email) WHERE email <> ''")
         db.execSQL(
             """CREATE TABLE khatmas(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -90,7 +93,11 @@ class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema migrations must be additive; existing reading history must never be silently erased.
+        // Additive migration: keep all existing readers and reading assignments.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE readers ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_readers_email ON readers(email) WHERE email <> ''")
+        }
     }
 
     private fun hashPin(pin: String): String {
@@ -124,42 +131,115 @@ class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 
         }
     }
 
-    fun addReader(name: String, phone: String, pin: String) {
-        require(name.trim().length >= 3) { "أدخل الاسم الثلاثي للقارئ" }
-        require(pin.length >= 4) { "رمز القارئ يجب ألا يقل عن أربعة أرقام" }
+    private fun normalizedArabicTripleName(rawName: String): String {
+        val clean = rawName.trim().replace(Regex("\\s+"), " ")
+        val arabicWord = Regex("[\\u0621-\\u064A\\u064B-\\u065F\\u0670\\u0640]+")
+        val parts = clean.split(" ")
+        require(parts.size == 3 && parts.all { arabicWord.matches(it) }) {
+            "اكتب الاسم الثلاثي من ثلاث كلمات باللغة العربية فقط، مثل: محمد حسين علي"
+        }
+        return clean
+    }
+
+    private fun normalizedEmail(rawEmail: String): String {
+        val clean = rawEmail.trim().lowercase(java.util.Locale.ROOT)
+        require(Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$").matches(clean)) {
+            "أدخل بريداً إلكترونياً صحيحاً"
+        }
+        return clean
+    }
+
+    private fun validateReaderPin(pin: String) {
+        require(pin.length in 4..8 && pin.all(Char::isDigit)) {
+            "رمز الدخول يجب أن يتكون من 4 إلى 8 أرقام"
+        }
+    }
+
+    fun addReader(email: String, name: String, phone: String, pin: String) {
+        val cleanName = normalizedArabicTripleName(name)
+        val cleanEmail = normalizedEmail(email)
+        validateReaderPin(pin)
         val values = ContentValues().apply {
-            put("name", name.trim())
+            put("name", cleanName)
+            put("email", cleanEmail)
             put("phone", phone.trim())
             put("pin_hash", hashPin(pin))
             put("active", 1)
         }
         val result = writableDatabase.insert("readers", null, values)
-        if (result == -1L) throw IllegalArgumentException("هذا الاسم مسجل مسبقاً")
-        log("إضافة قارئ", name.trim())
+        if (result == -1L) throw IllegalArgumentException("البريد الإلكتروني أو الاسم مسجل مسبقاً")
+        log("إضافة قارئ", cleanName)
+    }
+
+    fun registerReader(email: String, name: String, pin: String): Long {
+        val cleanName = normalizedArabicTripleName(name)
+        val cleanEmail = normalizedEmail(email)
+        validateReaderPin(pin)
+
+        readableDatabase.rawQuery(
+            "SELECT id FROM readers WHERE email=? COLLATE NOCASE",
+            arrayOf(cleanEmail)
+        ).use { if (it.moveToFirst()) throw IllegalArgumentException("هذا البريد الإلكتروني مسجل مسبقاً") }
+
+        var legacyId: Long? = null
+        var legacyEmail = ""
+        readableDatabase.rawQuery(
+            "SELECT id,email FROM readers WHERE name=? COLLATE NOCASE",
+            arrayOf(cleanName)
+        ).use { c ->
+            if (c.moveToFirst()) {
+                legacyId = c.getLong(0)
+                legacyEmail = c.getString(1)
+            }
+        }
+        if (legacyId != null) {
+            require(legacyEmail.isBlank()) { "هذا الاسم مسجل بحساب آخر؛ تواصل مع المسؤول" }
+            val values = ContentValues().apply {
+                put("email", cleanEmail)
+                put("pin_hash", hashPin(pin))
+                put("active", 1)
+            }
+            writableDatabase.update("readers", values, "id=?", arrayOf(legacyId.toString()))
+            log("تفعيل حساب قارئ", cleanName)
+            return legacyId!!
+        }
+
+        val values = ContentValues().apply {
+            put("name", cleanName)
+            put("email", cleanEmail)
+            put("phone", "")
+            put("pin_hash", hashPin(pin))
+            put("active", 1)
+        }
+        val id = writableDatabase.insert("readers", null, values)
+        if (id == -1L) throw IllegalArgumentException("تعذر إنشاء الحساب؛ تحقق من البريد والاسم")
+        log("تسجيل قارئ جديد", cleanName)
+        return id
     }
 
     fun getReaders(activeOnly: Boolean = false): List<ReaderRow> {
         val result = mutableListOf<ReaderRow>()
         val where = if (activeOnly) " WHERE active=1" else ""
         readableDatabase.rawQuery(
-            "SELECT id,name,phone,active FROM readers$where ORDER BY name COLLATE NOCASE",
+            "SELECT id,name,phone,active,email FROM readers$where ORDER BY name COLLATE NOCASE",
             null
         ).use { c ->
             while (c.moveToNext()) {
-                result += ReaderRow(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3) == 1)
+                result += ReaderRow(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3) == 1, c.getString(4))
             }
         }
         return result
     }
 
-    fun authenticateReader(name: String, pin: String): ReaderRow? {
+    fun authenticateReader(email: String, pin: String): ReaderRow? {
+        val cleanEmail = email.trim().lowercase(java.util.Locale.ROOT)
         readableDatabase.rawQuery(
-            "SELECT id,name,phone,active,pin_hash FROM readers WHERE name=? COLLATE NOCASE",
-            arrayOf(name.trim())
+            "SELECT id,name,phone,active,pin_hash,email FROM readers WHERE email=? COLLATE NOCASE",
+            arrayOf(cleanEmail)
         ).use { c ->
             if (!c.moveToFirst()) return null
             if (c.getInt(3) != 1 || c.getString(4) != hashPin(pin)) return null
-            return ReaderRow(c.getLong(0), c.getString(1), c.getString(2), true)
+            return ReaderRow(c.getLong(0), c.getString(1), c.getString(2), true, c.getString(5))
         }
     }
 

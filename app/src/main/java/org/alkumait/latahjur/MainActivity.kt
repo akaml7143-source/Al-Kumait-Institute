@@ -20,6 +20,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -54,18 +57,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -100,20 +111,96 @@ private fun LaTahjurApp(db: AppDb) {
     var role by remember { mutableStateOf("none") }
     var readerId by remember { mutableStateOf(0L) }
     var readerName by remember { mutableStateOf("") }
+    var showWelcome by remember { mutableStateOf(true) }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Cream) {
         when (role) {
             "admin" -> AdminHome(db) { role = "none" }
             "reader" -> ReaderHome(db, readerId, readerName) { role = "none" }
-            else -> LoginScreen(
-                db = db,
-                onAdmin = { role = "admin" },
-                onReader = { id, name ->
-                    readerId = id
-                    readerName = name
-                    role = "reader"
-                }
+            else -> if (showWelcome) {
+                WelcomeScreen(onEnter = { showWelcome = false })
+            } else {
+                LoginScreen(
+                    db = db,
+                    onAdmin = { role = "admin" },
+                    onReader = { id, name ->
+                        readerId = id
+                        readerName = name
+                        role = "reader"
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeScreen(onEnter: () -> Unit) {
+    var trackWidthPx by remember { mutableIntStateOf(0) }
+    var dragProgress by remember { mutableFloatStateOf(0f) }
+    val thumbWidthPx = with(LocalDensity.current) { 52.dp.toPx() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Image(
+            painter = painterResource(id = R.drawable.ma),
+            contentDescription = "الصفحة الرئيسية لمعهد القرآن الكريم في الكميت",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    colors = listOf(Color.Black.copy(alpha = 0.08f), Color(0xFF062C28).copy(alpha = 0.38f), Color(0xFF062C28).copy(alpha = 0.94f))
+                )
             )
+        )
+        Column(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("لا تَهجُر", color = Gold, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(5.dp))
+            Text("معهد القرآن الكريم في الكميت", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("وحدة التلاوة · برنامج الختمة القرآنية", color = Color.White.copy(alpha = 0.86f), fontSize = 12.sp)
+            Spacer(Modifier.height(22.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth().height(62.dp)
+                    .clip(RoundedCornerShape(40.dp))
+                    .background(Color.White.copy(alpha = 0.17f))
+                    .border(1.dp, Gold.copy(alpha = 0.9f), RoundedCornerShape(40.dp))
+                    .onSizeChanged { trackWidthPx = it.width },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("اسحب للدخول", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                        .offset {
+                            val maxOffset = (trackWidthPx - thumbWidthPx).coerceAtLeast(0f)
+                            IntOffset(x = (-dragProgress * maxOffset).roundToInt(), y = 0)
+                        }
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Gold)
+                        .clickable(onClick = onEnter)
+                        .pointerInput(trackWidthPx) {
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val range = (trackWidthPx - thumbWidthPx).coerceAtLeast(1f)
+                                    dragProgress = (dragProgress - dragAmount / range).coerceIn(0f, 1f)
+                                },
+                                onDragEnd = {
+                                    if (dragProgress >= 0.82f) onEnter() else dragProgress = 0f
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("➜", color = Petrol, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("حرّك السهم إلى اليسار للدخول", color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
         }
     }
 }
@@ -125,7 +212,9 @@ private fun LoginScreen(
     onReader: (Long, String) -> Unit
 ) {
     var mode by remember { mutableStateOf("admin") }
+    var readerAction by remember { mutableStateOf("login") }
     var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var adminCreated by remember { mutableStateOf(db.hasAdminPin()) }
@@ -182,14 +271,45 @@ private fun LoginScreen(
                 Text(if (adminCreated) "دخول" else "إنشاء رمز المسؤول")
             }
         } else {
-            Text("دخول حساب القارئ", color = Ink, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(value = name, onValueChange = { name = it; message = "" }, label = { Text("الاسم الثلاثي") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { readerAction = "login"; message = "" }) { Text("دخول") }
+                OutlinedButton(onClick = { readerAction = "register"; message = "" }) { Text("تسجيل حساب جديد") }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (readerAction == "register") {
+                Text("إنشاء حساب قارئ", color = Ink, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it.filter { ch ->
+                            ch.isWhitespace() || ch in '\u0621'..'\u064A' || ch in '\u064B'..'\u065F' || ch == '\u0670' || ch == '\u0640'
+                        }.take(100)
+                        message = ""
+                    },
+                    label = { Text("الاسم الثلاثي بالعربية فقط") },
+                    placeholder = { Text("محمد حسين علي") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+            } else {
+                Text("دخول حساب القارئ", color = Ink, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+            }
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it.trimStart(); message = "" },
+                label = { Text("البريد الإلكتروني") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = pin,
                 onValueChange = { pin = it.filter(Char::isDigit).take(8); message = "" },
-                label = { Text("رمز القارئ") },
+                label = { Text("رمز الدخول (4–8 أرقام)") },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 singleLine = true,
@@ -197,17 +317,33 @@ private fun LoginScreen(
             )
             Spacer(Modifier.height(10.dp))
             Button(onClick = {
-                val reader = db.authenticateReader(name, pin)
-                if (reader == null) message = "الاسم أو الرمز غير صحيح، أو أن الحساب موقوف"
-                else onReader(reader.id, reader.name)
-            }, modifier = Modifier.fillMaxWidth()) { Text("دخول القارئ") }
+                try {
+                    if (readerAction == "register") {
+                        db.registerReader(email, name, pin)
+                    }
+                    val reader = db.authenticateReader(email, pin)
+                    if (reader == null) {
+                        message = "البريد أو الرمز غير صحيح، أو أن الحساب موقوف"
+                    } else {
+                        onReader(reader.id, reader.name)
+                    }
+                } catch (e: Exception) {
+                    message = e.message ?: "تعذر إكمال العملية"
+                }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (readerAction == "register") "إنشاء الحساب والدخول" else "دخول القارئ")
+            }
+            if (readerAction == "register") {
+                Spacer(Modifier.height(6.dp))
+                Text("يُحفظ الحساب على هذا الجهاز، ويُستخدم البريد لتسجيل الدخول.", color = Ink.copy(alpha = 0.65f), fontSize = 11.sp)
+            }
         }
         if (message.isNotBlank()) {
             Spacer(Modifier.height(12.dp))
             Text(message, color = Petrol)
         }
         Spacer(Modifier.height(22.dp))
-        Text("يعمل هذا الإصدار محلياً دون إنترنت", color = Ink.copy(alpha = 0.7f), fontSize = 12.sp)
+        Text("البيانات محلية على الجهاز وتعمل دون إنترنت", color = Ink.copy(alpha = 0.7f), fontSize = 12.sp)
     }
 }
 
@@ -550,6 +686,7 @@ private fun ReadersScreen(db: AppDb, readers: List<ReaderRow>, onChanged: () -> 
                     Column(Modifier.weight(1f)) {
                         Text(reader.name, color = Ink, fontWeight = FontWeight.Bold)
                         Text(if (reader.active) "حساب نشط" else "حساب موقوف", color = if (reader.active) Petrol else Color.Red, fontSize = 12.sp)
+                        if (reader.email.isNotBlank()) Text(reader.email, color = Ink.copy(alpha = 0.6f), fontSize = 11.sp)
                         if (reader.phone.isNotBlank()) Text(reader.phone, color = Ink.copy(alpha = 0.6f), fontSize = 11.sp)
                     }
                     TextButton(onClick = { db.setReaderActive(reader.id, !reader.active); onChanged() }) {
@@ -565,6 +702,7 @@ private fun ReadersScreen(db: AppDb, readers: List<ReaderRow>, onChanged: () -> 
 @Composable
 private fun AddReaderDialog(db: AppDb, onDismiss: () -> Unit, onSaved: () -> Unit) {
     var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
@@ -573,7 +711,8 @@ private fun AddReaderDialog(db: AppDb, onDismiss: () -> Unit, onSaved: () -> Uni
         title = { Text("إضافة قارئ") },
         text = {
             Column {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم الثلاثي") }, singleLine = true)
+                OutlinedTextField(value = name, onValueChange = { name = it.filter { ch -> ch.isWhitespace() || ch in '\u0621'..'\u064A' || ch in '\u064B'..'\u065F' || ch == '\u0670' || ch == '\u0640' } }, label = { Text("الاسم الثلاثي بالعربية فقط") }, placeholder = { Text("محمد حسين علي") }, singleLine = true)
+                OutlinedTextField(value = email, onValueChange = { email = it.trimStart() }, label = { Text("البريد الإلكتروني") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true)
                 OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("رقم الهاتف (اختياري)") }, singleLine = true)
                 OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, label = { Text("رمز دخول القارئ") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true)
                 if (error.isNotBlank()) Text(error, color = Color.Red, fontSize = 12.sp)
@@ -582,7 +721,7 @@ private fun AddReaderDialog(db: AppDb, onDismiss: () -> Unit, onSaved: () -> Uni
         confirmButton = {
             Button(onClick = {
                 try {
-                    db.addReader(name, phone, pin)
+                    db.addReader(email, name, phone, pin)
                     onSaved()
                 } catch (e: Exception) { error = e.message ?: "تعذر حفظ القارئ" }
             }) { Text("حفظ") }

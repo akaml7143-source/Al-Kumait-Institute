@@ -4,6 +4,7 @@ on:
     branches: [ "main" ]
     paths:
       - "app/**"
+      - "Ma.jpg"
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle.properties"
@@ -31,6 +32,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Prepare supplied home artwork
+        run: |
+          mkdir -p app/src/main/res/drawable
+          cp Ma.jpg app/src/main/res/drawable/ma.jpg
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Upload APK artifact
