@@ -192,6 +192,76 @@ class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 
         log("إضافة تكليف", "$date: $pageOne و$pageTwo")
     }
 
+    fun updateAssignment(
+        assignmentId: Long,
+        date: String,
+        pageOne: Int,
+        readerOneId: Long,
+        pageTwo: Int,
+        readerTwoId: Long
+    ) {
+        require(date.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) { "اكتب التاريخ بصيغة YYYY-MM-DD" }
+        require(pageOne in 1..604 && pageTwo in 1..604) { "رقم الصفحة يجب أن يكون بين 1 و604" }
+        require(pageOne != pageTwo && readerOneId != readerTwoId) { "اختر صفحتين وقارئين مختلفين" }
+        writableDatabase.rawQuery(
+            "SELECT id FROM assignments WHERE (page_one IN (?,?) OR page_two IN (?,?)) AND id<>?",
+            arrayOf(pageOne.toString(), pageTwo.toString(), pageOne.toString(), pageTwo.toString(), assignmentId.toString())
+        ).use { if (it.moveToFirst()) throw IllegalArgumentException("إحدى الصفحتين مستخدمة في تكليف آخر") }
+        val values = ContentValues().apply {
+            put("reading_date", date)
+            put("page_one", pageOne)
+            put("reader_one_id", readerOneId)
+            put("page_two", pageTwo)
+            put("reader_two_id", readerTwoId)
+        }
+        writableDatabase.update("assignments", values, "id=?", arrayOf(assignmentId.toString()))
+        log("تعديل تكليف", "$date: $pageOne و$pageTwo")
+    }
+
+    fun addAutoAssignments(startDate: String, startPage: Int, endPage: Int, readers: List<ReaderRow>): Int {
+        require(startDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) { "اكتب التاريخ بصيغة YYYY-MM-DD" }
+        require(startPage in 1..604 && endPage in startPage..604) { "نطاق الصفحات غير صحيح" }
+        require((endPage - startPage + 1) % 2 == 0) { "يجب أن يكون عدد الصفحات زوجياً لتوزيع صفحتين يومياً" }
+        require(readers.size >= 2) { "يلزم قارئان نشطان على الأقل" }
+        val parser = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { isLenient = false }
+        val firstDate = parser.parse(startDate) ?: throw IllegalArgumentException("التاريخ غير صحيح")
+        val calendar = java.util.Calendar.getInstance().apply { time = firstDate }
+        val db = writableDatabase
+        var page = startPage
+        var dayIndex = 0
+        var days = 0
+        db.beginTransaction()
+        try {
+            while (page <= endPage) {
+                val nextPage = page + 1
+                db.rawQuery(
+                    "SELECT id FROM assignments WHERE page_one IN (?,?) OR page_two IN (?,?)",
+                    arrayOf(page.toString(), nextPage.toString(), page.toString(), nextPage.toString())
+                ).use { if (it.moveToFirst()) throw IllegalArgumentException("الصفحة " + page + " أو " + nextPage + " موزعة مسبقاً") }
+                val firstReader = readers[(dayIndex * 2) % readers.size]
+                val secondReader = readers[(dayIndex * 2 + 1) % readers.size]
+                val values = ContentValues().apply {
+                    put("khatma_id", 1)
+                    put("reading_date", parser.format(calendar.time))
+                    put("page_one", page)
+                    put("reader_one_id", firstReader.id)
+                    put("page_two", nextPage)
+                    put("reader_two_id", secondReader.id)
+                }
+                if (db.insert("assignments", null, values) == -1L) throw IllegalStateException("تعذر حفظ التوزيع")
+                calendar.add(java.util.Calendar.DAY_OF_MONTH, 1)
+                page += 2
+                dayIndex++
+                days++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        log("توزيع تلقائي", "من الصفحة " + startPage + " إلى " + endPage + " خلال " + days + " يوماً")
+        return days
+    }
+
     fun getAssignments(readerId: Long? = null): List<AssignmentRow> {
         val result = mutableListOf<AssignmentRow>()
         val filter = if (readerId == null) "" else "WHERE a.reader_one_id=? OR a.reader_two_id=?"
