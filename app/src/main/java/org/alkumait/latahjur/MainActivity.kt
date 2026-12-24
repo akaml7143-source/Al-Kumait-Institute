@@ -1,6 +1,22 @@
 package org.alkumait.latahjur
 
 import android.os.Bundle
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -216,7 +232,7 @@ private fun AdminHome(db: AppDb, onLogout: () -> Unit) {
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                "الرئيسية" -> DashboardScreen(stats, assignments.size)
+                "الرئيسية" -> DashboardScreen(stats, assignments.size, onOpenSchedule = { tab = "الجدول" }, onOpenReaders = { tab = "القراء" }, onOpenReports = { tab = "التقارير" })
                 "الجدول" -> ScheduleScreen(db, readers, assignments) { refresh++ }
                 "القراء" -> ReadersScreen(db, readers) { refresh++ }
                 "التقارير" -> ReportsScreen(stats)
@@ -246,33 +262,261 @@ private fun PageTitle(title: String, subtitle: String = "") {
 }
 
 @Composable
-private fun DashboardScreen(stats: AppStats, assignmentCount: Int) {
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        PageTitle("مرحباً بك", "إدارة برنامج الختمة القرآنية اليومية")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard("القراء النشطون", stats.activeReaders.toString(), Modifier.weight(1f))
-            StatCard("أيام التوزيع", assignmentCount.toString(), Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard("الصفحات المكتملة", stats.completedPages.toString(), Modifier.weight(1f))
-            StatCard("إجمالي التكليفات", stats.totalPages.toString(), Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(18.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Petrol), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Text("برنامج لكي لا يُهجر", color = Gold, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("وزّع القراءة، وتابع الإنجاز، واحفظ أثر المشاركة.", color = Color.White)
-                Spacer(Modifier.height(10.dp))
-                Text("الصفحات تُسجّل من 1 إلى 604", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+private fun DashboardScreen(
+    stats: AppStats,
+    assignmentCount: Int,
+    onOpenSchedule: () -> Unit,
+    onOpenReaders: () -> Unit,
+    onOpenReports: () -> Unit
+) {
+    val targetProgress = if (stats.totalPages == 0) 0f
+        else (stats.completedPages.toFloat() / stats.totalPages.toFloat()).coerceIn(0f, 1f)
+    val progress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = tween(900, easing = FastOutSlowInEasing),
+        label = "dashboard-progress"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text("أهلاً بك في المعهد", color = Ink.copy(alpha = 0.62f), fontSize = 13.sp)
+                Text("لوحة المتابعة", color = Petrol, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Petrol),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("ق", color = Gold, fontSize = 25.sp, fontWeight = FontWeight.Bold)
             }
         }
-        Spacer(Modifier.height(18.dp))
-        Text("حالة الإنجاز", color = Ink, fontWeight = FontWeight.Bold)
-        val progress = if (stats.totalPages == 0) 0f else stats.completedPages.toFloat() / stats.totalPages.toFloat()
-        LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), color = Petrol)
-        Text((progress * 100).toInt().toString() + "% من الصفحات المكلفة مكتملة", color = Ink.copy(alpha = 0.75f))
+
+        MagicHeroCard(
+            progress = progress,
+            completed = stats.completedPages,
+            total = stats.totalPages,
+            onOpenSchedule = onOpenSchedule
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("ملخص الختمة", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("تحديث مباشر من الجهاز", color = Ink.copy(alpha = 0.5f), fontSize = 10.sp)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MagicMetricCard("القراء النشطون", stats.activeReaders, "مشارك", Modifier.weight(1f), onOpenReaders)
+                MagicMetricCard("أيام التوزيع", assignmentCount, "جدول يومي", Modifier.weight(1f), onOpenSchedule)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MagicMetricCard("الصفحات المكتملة", stats.completedPages, "قراءة مؤكدة", Modifier.weight(1f), onOpenReports)
+                MagicMetricCard("الصفحات المكلفة", stats.totalPages, "ضمن الجدول", Modifier.weight(1f), onOpenSchedule)
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("الوصول السريع", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MagicQuickAction("جدول الختمة", "توزيع ومتابعة", "▦", Modifier.weight(1f), onOpenSchedule)
+                MagicQuickAction("القراء", "إدارة المشاركين", "♙", Modifier.weight(1f), onOpenReaders)
+                MagicQuickAction("التقارير", "نسب الإنجاز", "▤", Modifier.weight(1f), onOpenReports)
+            }
+        }
+
+        Text(
+            "معهد القرآن الكريم في الكميت · وحدة التلاوة",
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            color = Ink.copy(alpha = 0.55f),
+            fontSize = 11.sp
+        )
+    }
+}
+
+/** Magic UI-inspired native Compose hero: animated grid + travelling border beam + shimmer CTA. */
+@Composable
+private fun MagicHeroCard(
+    progress: Float,
+    completed: Int,
+    total: Int,
+    onOpenSchedule: () -> Unit
+) {
+    val transition = rememberInfiniteTransition(label = "hero-beam")
+    val beamPosition by transition.animateFloat(
+        initialValue = -0.25f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "beam-position"
+    )
+    val shimmerPosition by transition.animateFloat(
+        initialValue = -0.8f,
+        targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer-position"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF073B35), Petrol, Color(0xFF176E61))))
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val gap = 34.dp.toPx()
+            var x = 0f
+            while (x < size.width) {
+                drawLine(Gold.copy(alpha = 0.075f), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+                x += gap
+            }
+            var y = 0f
+            while (y < size.height) {
+                drawLine(Gold.copy(alpha = 0.055f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+                y += gap
+            }
+        }
+
+        Canvas(Modifier.matchParentSize().padding(1.dp)) {
+            drawRoundRect(
+                brush = Brush.sweepGradient(
+                    colors = listOf(Color.Transparent, Gold.copy(alpha = 0.9f), Color.White.copy(alpha = 0.24f), Color.Transparent),
+                    center = Offset(size.width * beamPosition.coerceIn(0f, 1f), size.height * 0.5f)
+                ),
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("بَرنامجُ لِكَيْ لا يُهْجَر", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text("لوحة المعهد", color = Color.White, fontSize = 10.sp)
+                }
+            }
+
+            Text(
+                "كل صفحةٍ تُقرّبنا\nمن إتمام الختمة",
+                color = Color.White,
+                fontSize = 25.sp,
+                lineHeight = 33.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text("تابع تكليفات القرّاء وإنجاز الصفحات من مكان واحد.", color = Color.White.copy(alpha = 0.76f), fontSize = 12.sp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("الإنجاز المسجل", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+                    Text("\$completed من \$total صفحة", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("\${(progress * 100).toInt()}%", color = Gold, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(30.dp)).background(Color.White.copy(alpha = 0.18f))
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(progress).height(9.dp).clip(RoundedCornerShape(30.dp))
+                        .background(Brush.horizontalGradient(listOf(Gold, Color(0xFFF4DFA4))))
+                )
+            }
+
+            Button(
+                onClick = onOpenSchedule,
+                modifier = Modifier.fillMaxWidth().border(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(Gold.copy(alpha = 0.25f), Color.White.copy(alpha = 0.35f + 0.65f * ((shimmerPosition + 0.8f) / 2.6f).coerceIn(0f, 1f)), Gold.copy(alpha = 0.35f))
+                    ),
+                    RoundedCornerShape(16.dp)
+                ),
+                shape = RoundedCornerShape(16.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF173E37))
+            ) {
+                Text("فتح جدول الختمة  →", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** Magic UI NumberTicker-inspired stat tile with a calm animated count. */
+@Composable
+private fun MagicMetricCard(
+    title: String,
+    value: Int,
+    caption: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val animatedValue by animateIntAsState(
+        targetValue = value,
+        animationSpec = tween(850, easing = FastOutSlowInEasing),
+        label = "metric-\$title"
+    )
+    Card(
+        modifier = modifier.clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick)
+            .border(1.dp, Brush.linearGradient(listOf(Color.White, Color(0xFFE5D7B8))), RoundedCornerShape(22.dp)),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, color = Ink.copy(alpha = 0.72f), fontSize = 11.sp)
+            Text(animatedValue.toString(), color = Petrol, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+            Text(caption, color = Gold.copy(alpha = 0.95f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun MagicQuickAction(
+    title: String,
+    subtitle: String,
+    symbol: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = SoftGreen),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(symbol, color = Petrol, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = Petrol, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Ink.copy(alpha = 0.65f), fontSize = 9.sp)
+        }
     }
 }
 
