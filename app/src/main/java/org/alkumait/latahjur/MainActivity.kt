@@ -20,6 +20,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
@@ -51,9 +53,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,12 +67,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
@@ -81,24 +87,29 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Petrol = Color(0xFF0D5148)
+private val Petrol = Color(0xFF287565)
 private val Gold = Color(0xFFD6B25E)
-private val Cream = Color(0xFFF5F1E7)
-private val Ink = Color(0xFF242B29)
-private val SoftGreen = Color(0xFFE3EEE9)
+private val Cream = Color(0xFF07110F)
+private val Ink = Color(0xFFF1EEE4)
+private val SoftGreen = Color(0xFF172B25)
+private val CardDark = Color(0xFF111F1B)
+private val MutedText = Color(0xFFB8C0B8)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val database = AppDb(applicationContext)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(
+            MaterialTheme(colorScheme = darkColorScheme(
                 primary = Petrol,
                 onPrimary = Color.White,
                 secondary = Gold,
                 background = Cream,
-                surface = Cream,
-                onSurface = Ink
+                surface = CardDark,
+                onSurface = Ink,
+                onBackground = Ink,
+                surfaceVariant = Color(0xFF1A2B26),
+                onSurfaceVariant = MutedText
             )) {
                 LaTahjurApp(database)
             }
@@ -114,21 +125,39 @@ private fun LaTahjurApp(db: AppDb) {
     var showWelcome by remember { mutableStateOf(true) }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Cream) {
-        when (role) {
-            "admin" -> AdminHome(db) { role = "none" }
-            "reader" -> ReaderHome(db, readerId, readerName) { role = "none" }
-            else -> if (showWelcome) {
-                WelcomeScreen(onEnter = { showWelcome = false })
-            } else {
-                LoginScreen(
-                    db = db,
-                    onAdmin = { role = "admin" },
-                    onReader = { id, name ->
-                        readerId = id
-                        readerName = name
-                        role = "reader"
-                    }
+        val isWelcome = role == "none" && showWelcome
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (!isWelcome) {
+                Image(
+                    painter = painterResource(id = R.drawable.ka2),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
+                Box(
+                    modifier = Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xB806100E), Color(0xD906100E))
+                        )
+                    )
+                )
+            }
+            when (role) {
+                "admin" -> AdminHome(db) { role = "none" }
+                "reader" -> ReaderHome(db, readerId, readerName) { role = "none" }
+                else -> if (showWelcome) {
+                    WelcomeScreen(onEnter = { showWelcome = false })
+                } else {
+                    LoginScreen(
+                        db = db,
+                        onAdmin = { role = "admin" },
+                        onReader = { id, name ->
+                            readerId = id
+                            readerName = name
+                            role = "reader"
+                        }
+                    )
+                }
             }
         }
     }
@@ -158,45 +187,48 @@ private fun WelcomeScreen(onEnter: () -> Unit) {
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("لا تَهجُر", color = Gold, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Text("معهد القرآن الكريم في الكميت", color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(5.dp))
             Text("معهد القرآن الكريم في الكميت", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text("وحدة التلاوة · برنامج الختمة القرآنية", color = Color.White.copy(alpha = 0.86f), fontSize = 12.sp)
             Spacer(Modifier.height(22.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth().height(62.dp)
-                    .clip(RoundedCornerShape(40.dp))
-                    .background(Color.White.copy(alpha = 0.17f))
-                    .border(1.dp, Gold.copy(alpha = 0.9f), RoundedCornerShape(40.dp))
-                    .onSizeChanged { trackWidthPx = it.width },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("اسحب للدخول", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Box(
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                        .offset {
-                            val maxOffset = (trackWidthPx - thumbWidthPx).coerceAtLeast(0f)
-                            IntOffset(x = (-dragProgress * maxOffset).roundToInt(), y = 0)
-                        }
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Gold)
+                    modifier = Modifier.fillMaxWidth().height(62.dp)
+                        .clip(RoundedCornerShape(40.dp))
+                        .background(Color.White.copy(alpha = 0.17f))
+                        .border(1.dp, Gold.copy(alpha = 0.9f), RoundedCornerShape(40.dp))
                         .clickable(onClick = onEnter)
-                        .pointerInput(trackWidthPx) {
-                            detectHorizontalDragGestures(
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    val range = (trackWidthPx - thumbWidthPx).coerceAtLeast(1f)
-                                    dragProgress = (dragProgress - dragAmount / range).coerceIn(0f, 1f)
-                                },
-                                onDragEnd = {
-                                    if (dragProgress >= 0.82f) onEnter() else dragProgress = 0f
-                                }
-                            )
-                        },
+                        .onSizeChanged { trackWidthPx = it.width },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("➜", color = Petrol, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("اسحب للدخول", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Box(
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                            .offset {
+                                val maxOffset = (trackWidthPx - thumbWidthPx).coerceAtLeast(0f)
+                                IntOffset(x = (-dragProgress * maxOffset).roundToInt(), y = 0)
+                            }
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Gold)
+                            .pointerInput(trackWidthPx) {
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val range = (trackWidthPx - thumbWidthPx).coerceAtLeast(1f)
+                                        dragProgress = (dragProgress - dragAmount / range).coerceIn(0f, 1f)
+                                    },
+                                    onDragEnd = {
+                                        if (dragProgress >= 0.62f) onEnter() else dragProgress = 0f
+                                    },
+                                    onDragCancel = { dragProgress = 0f }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("➜", color = Petrol, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -229,11 +261,12 @@ private fun LoginScreen(
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("لا تَهجُر", color = Gold, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Text("معهد القرآن الكريم في الكميت", color = Gold, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("تسجيل الدخول", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
-                Text("إدارة الختمة القرآنية اليومية", color = Color.White, fontSize = 17.sp)
+                Text("تسجيل الدخول وإدارة الختمة القرآنية", color = Color.White, fontSize = 15.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("معهد القرآن الكريم في الكميت – وحدة التلاوة", color = Color.White, fontSize = 12.sp)
+                Text("وحدة التلاوة", color = Color.White, fontSize = 12.sp)
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -362,7 +395,7 @@ private fun AdminHome(db: AppDb, onLogout: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("لا تَهجُر", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("معهد القرآن الكريم في الكميت", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text("لوحة إدارة المعهد", color = Color.White, fontSize = 12.sp)
             }
             TextButton(onClick = onLogout) { Text("خروج", color = Color.White) }
@@ -624,7 +657,7 @@ private fun MagicMetricCard(
     Card(
         modifier = modifier.clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick)
             .border(1.dp, Brush.linearGradient(listOf(Color.White, Color(0xFFE5D7B8))), RoundedCornerShape(22.dp)),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = CardDark),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         shape = RoundedCornerShape(22.dp)
     ) {
@@ -659,7 +692,7 @@ private fun MagicQuickAction(
 
 @Composable
 private fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = CardDark), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
         Column(Modifier.padding(14.dp)) {
             Text(value, color = Petrol, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(title, color = Ink, fontSize = 12.sp)
@@ -681,7 +714,7 @@ private fun ReadersScreen(db: AppDb, readers: List<ReaderRow>, onChanged: () -> 
         val visible = readers.filter { it.name.contains(filter, ignoreCase = true) }
         if (visible.isEmpty()) Text("لا يوجد قراء مسجلون. أضف أول قارئ للبدء.", color = Ink)
         visible.forEach { reader ->
-            Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = CardDark)) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         Text(reader.name, color = Ink, fontWeight = FontWeight.Bold)
@@ -731,6 +764,46 @@ private fun AddReaderDialog(db: AppDb, onDismiss: () -> Unit, onSaved: () -> Uni
 }
 
 @Composable
+private fun formattedScheduleDate(value: String): String {
+    return try {
+        val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(value)
+        if (parsed == null) value else SimpleDateFormat("yyyy/MM/dd", Locale("ar")).format(parsed)
+    } catch (_: Exception) { value }
+}
+
+private fun arabicWeekday(value: String): String {
+    return try {
+        val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(value)
+        if (parsed == null) "" else SimpleDateFormat("EEEE", Locale("ar")).format(parsed)
+    } catch (_: Exception) { "" }
+}
+
+@Composable
+private fun ScheduleTableCell(
+    value: String,
+    width: androidx.compose.ui.unit.Dp,
+    header: Boolean = false,
+    highlighted: Boolean = false
+) {
+    Box(
+        modifier = Modifier.width(width).heightIn(min = 46.dp)
+            .background(if (header) Petrol else if (highlighted) Color(0xFF1A352C) else CardDark)
+            .border(0.8.dp, Gold.copy(alpha = if (header) 0.8f else 0.28f))
+            .padding(horizontal = 5.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = value,
+            color = if (header) Color.White else Ink,
+            fontSize = 11.sp,
+            fontWeight = if (header || highlighted) FontWeight.Bold else FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            lineHeight = 16.sp
+        )
+    }
+}
+
+@Composable
 private fun ScheduleScreen(db: AppDb, readers: List<ReaderRow>, assignments: List<AssignmentRow>, onChanged: () -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
     var showAuto by remember { mutableStateOf(false) }
@@ -740,46 +813,75 @@ private fun ScheduleScreen(db: AppDb, readers: List<ReaderRow>, assignments: Lis
     val visible = assignments.filter {
         search.isBlank() ||
             it.date.contains(search, ignoreCase = true) ||
+            formattedScheduleDate(it.date).contains(search) ||
+            arabicWeekday(it.date).contains(search, ignoreCase = true) ||
             it.pageOne.toString().contains(search) ||
             it.pageTwo.toString().contains(search) ||
             it.readerOneName.contains(search, ignoreCase = true) ||
             it.readerTwoName.contains(search, ignoreCase = true)
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        PageTitle("جدول الختمة", "التكليفات اليومية حسب التاريخ والصفحة")
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        PageTitle("جدول الختمة القرآنية اليومية", "معهد القرآن الكريم في الكميت – وحدة التلاوة")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { showAdd = true }, enabled = activeReaders.size >= 2, modifier = Modifier.weight(1f)) { Text("تكليف يدوي") }
-            OutlinedButton(onClick = { showAuto = true }, enabled = activeReaders.size >= 2, modifier = Modifier.weight(1f)) { Text("توزيع تلقائي") }
+            Button(onClick = { showAdd = true }, enabled = activeReaders.size >= 2, modifier = Modifier.weight(1f)) {
+                Text("تكليف يدوي")
+            }
+            OutlinedButton(onClick = { showAuto = true }, enabled = activeReaders.size >= 2, modifier = Modifier.weight(1f)) {
+                Text("توزيع تلقائي")
+            }
         }
-        if (activeReaders.size < 2) {
-            Text("أضف قارئين نشطين على الأقل لإنشاء التكليفات.", color = Ink)
-        }
-        Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            label = { Text("بحث بالتاريخ أو الصفحة أو اسم القارئ") },
+            label = { Text("بحث بالتاريخ أو اليوم أو الصفحة أو القارئ") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
-        Spacer(Modifier.height(8.dp))
+        if (activeReaders.size < 2) {
+            Text("أضف قارئين نشطين على الأقل لإنشاء جدول الختمة.", color = Ink, fontSize = 12.sp)
+        }
         if (visible.isEmpty()) {
-            Text(if (assignments.isEmpty()) "لا توجد تكليفات بعد. أضف تكليفاً يدوياً أو استخدم التوزيع التلقائي." else "لا توجد نتائج مطابقة للبحث.", color = Ink)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Gold.copy(alpha = 0.45f))
+            ) {
+                Text(
+                    if (assignments.isEmpty()) "لا توجد تكليفات بعد. أضف تكليفاً يدوياً أو استخدم التوزيع التلقائي."
+                    else "لا توجد نتائج مطابقة للبحث.",
+                    modifier = Modifier.padding(18.dp),
+                    color = Ink
+                )
+            }
         } else {
-            visible.forEach { a ->
-                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(a.date, color = Petrol, fontWeight = FontWeight.Bold)
-                            TextButton(onClick = { editing = a }) { Text("تعديل") }
-                        }
-                        AssignmentLine("الصفحة " + a.pageOne, a.readerOneName, a.doneOne)
-                        AssignmentLine("الصفحة " + a.pageTwo, a.readerTwoName, a.doneTwo)
+            Column(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                Row {
+                    ScheduleTableCell("التاريخ", 94.dp, header = true)
+                    ScheduleTableCell("اليوم", 66.dp, header = true)
+                    ScheduleTableCell("الصفحة", 54.dp, header = true)
+                    ScheduleTableCell("القارئ الأول", 132.dp, header = true)
+                    ScheduleTableCell("الصفحة", 54.dp, header = true)
+                    ScheduleTableCell("القارئ الثاني", 132.dp, header = true)
+                }
+                visible.forEachIndexed { index, a ->
+                    Row(modifier = Modifier.clickable { editing = a }) {
+                        ScheduleTableCell(formattedScheduleDate(a.date), 94.dp, highlighted = index % 2 == 0)
+                        ScheduleTableCell(arabicWeekday(a.date), 66.dp, highlighted = index % 2 == 0)
+                        ScheduleTableCell(a.pageOne.toString(), 54.dp, highlighted = a.doneOne)
+                        ScheduleTableCell(a.readerOneName + if (a.doneOne) " ✓" else "", 132.dp, highlighted = a.doneOne)
+                        ScheduleTableCell(a.pageTwo.toString(), 54.dp, highlighted = a.doneTwo)
+                        ScheduleTableCell(a.readerTwoName + if (a.doneTwo) " ✓" else "", 132.dp, highlighted = a.doneTwo)
                     }
                 }
             }
+            Text("اضغط على أي صف لتعديل تكليف ذلك اليوم.", color = MutedText, fontSize = 10.sp)
         }
     }
+
     if (showAdd) AddAssignmentDialog(db, activeReaders, onDismiss = { showAdd = false }, onSaved = { showAdd = false; onChanged() })
     if (showAuto) AutoDistributionDialog(db, activeReaders, onDismiss = { showAuto = false }, onSaved = { showAuto = false; onChanged() })
     editing?.let { assignment ->
@@ -912,10 +1014,10 @@ private fun ReportsScreen(stats: AppStats) {
 private fun SettingsScreen() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         PageTitle("الإعدادات", "إعدادات المعهد والحماية")
-        Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+        Card(colors = CardDefaults.cardColors(containerColor = CardDark), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("معهد القرآن الكريم في الكميت", color = Petrol, fontWeight = FontWeight.Bold)
-                Text("وحدة التلاوة – برنامج لكي لا يُهجر", color = Ink)
+                Text("وحدة التلاوة – متابعة الختمة القرآنية اليومية", color = Ink)
                 Spacer(Modifier.height(12.dp))
                 Text("حالة البيانات: محلية وتعمل دون إنترنت", color = Petrol)
                 Text("المزامنة السحابية: غير مفعّلة بعد", color = Color(0xFF8B5A12))
@@ -954,7 +1056,7 @@ private fun ReaderHome(db: AppDb, readerId: Long, readerName: String, onLogout: 
             if (mine.isEmpty()) Text("لا توجد تكليفات مسجلة لك حالياً.", color = Ink)
             mine.forEach { (a, slot, done) ->
                 val page = if (slot == 1) a.pageOne else a.pageTwo
-                Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = CardDark)) {
                     Column(Modifier.padding(14.dp)) {
                         Text(a.date, color = Petrol, fontWeight = FontWeight.Bold)
                         Text("الصفحة المخصصة: " + page, color = Ink, fontSize = 20.sp)
@@ -970,6 +1072,6 @@ private fun ReaderHome(db: AppDb, readerId: Long, readerName: String, onLogout: 
                 }
             }
         }
-        Text("لا تَهجُر – معهد القرآن الكريم في الكميت", modifier = Modifier.fillMaxWidth().background(Petrol).padding(12.dp), color = Color.White, fontSize = 11.sp)
+        Text("معهد القرآن الكريم في الكميت – وحدة التلاوة", modifier = Modifier.fillMaxWidth().background(Petrol).padding(12.dp), color = Color.White, fontSize = 11.sp)
     }
 }

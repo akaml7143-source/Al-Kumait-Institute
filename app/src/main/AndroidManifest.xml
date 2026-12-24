@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
         android:allowBackup="false"
-        android:label="لا تهجر"
+        android:label="معهد القرآن الكريم في الكميت"
         android:icon="@drawable/ic_app"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:supportsRtl="true">
