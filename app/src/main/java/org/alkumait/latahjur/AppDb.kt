@@ -183,21 +183,23 @@ class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 
 
         var legacyId: Long? = null
         var legacyEmail = ""
+        var legacyActive = false
         readableDatabase.rawQuery(
-            "SELECT id,email FROM readers WHERE name=? COLLATE NOCASE",
+            "SELECT id,email,active FROM readers WHERE name=? COLLATE NOCASE",
             arrayOf(cleanName)
         ).use { c ->
             if (c.moveToFirst()) {
                 legacyId = c.getLong(0)
                 legacyEmail = c.getString(1)
+                legacyActive = c.getInt(2) == 1
             }
         }
         if (legacyId != null) {
             require(legacyEmail.isBlank()) { "هذا الاسم مسجل بحساب آخر؛ تواصل مع المسؤول" }
+            require(legacyActive) { "هذا الحساب موقوف من المسؤول؛ راجعه لإعادة تفعيله" }
             val values = ContentValues().apply {
                 put("email", cleanEmail)
                 put("pin_hash", hashPin(pin))
-                put("active", 1)
             }
             writableDatabase.update("readers", values, "id=?", arrayOf(legacyId.toString()))
             log("تفعيل حساب قارئ", cleanName)
