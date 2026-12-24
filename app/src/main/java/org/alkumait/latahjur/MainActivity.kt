@@ -31,7 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,10 +64,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val database = AppDb(applicationContext)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Gold,
-                onPrimary = Ink,
-                secondary = Petrol,
+            MaterialTheme(colorScheme = lightColorScheme(
+                primary = Petrol,
+                onPrimary = Color.White,
+                secondary = Gold,
                 background = Cream,
                 surface = Cream,
                 onSurface = Ink
