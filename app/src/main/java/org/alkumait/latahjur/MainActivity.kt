@@ -1041,8 +1041,8 @@ private fun ScheduleScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { changeMonth(1) }) {
-                            Text("‹", color = Color(0xFF35362F), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { changeMonth(-1) }) {
+                            Text("›", color = Color(0xFF35362F), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         }
                         Text(
                             monthTitle,
@@ -1051,8 +1051,8 @@ private fun ScheduleScreen(
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
-                        TextButton(onClick = { changeMonth(-1) }) {
-                            Text("›", color = Color(0xFF35362F), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { changeMonth(1) }) {
+                            Text("‹", color = Color(0xFF35362F), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
