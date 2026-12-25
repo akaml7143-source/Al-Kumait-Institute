@@ -1,22 +1,24 @@
 package org.alkumait.latahjur
 
 import android.os.Bundle
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.text.TextPaint
+import android.text.TextDirectionHeuristics
+import android.text.StaticLayout
+import android.text.Layout
+import android.graphics.pdf.PdfDocument
+import android.graphics.Typeface
+import android.graphics.Paint as PdfPaint
+import android.graphics.Canvas as PdfCanvas
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -55,10 +57,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -94,7 +94,6 @@ private val Petrol = Color(0xFF287565)
 private val Gold = Color(0xFFD6B25E)
 private val Cream = Color(0xFF07110F)
 private val Ink = Color(0xFFF1EEE4)
-private val SoftGreen = Color(0xFF172B25)
 private val CardDark = Color(0xFF111F1B)
 private val MutedText = Color(0xFFB8C0B8)
 
@@ -120,12 +119,55 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val database = AppDb(applicationContext)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Petrol,
+                onPrimary = Color.White,
+                secondary = Gold,
+                background = Cream,
+                surface = CardDark,
+                onSurface = Ink,
+                onBackground = Ink,
+                surfaceVariant = Color(0xFF1A2B26),
+                onSurfaceVariant = MutedText
+            )) {
+                LaTahjurApp(database, onFinalExit = { finishAffinity() })
+            }
+        }
+    }
+}
+
 @Composable
-private fun LaTahjurApp(db: AppDb) {
+private fun LaTahjurApp(db: AppDb, onFinalExit: () -> Unit) {
     var role by remember { mutableStateOf("none") }
     var readerId by remember { mutableStateOf(0L) }
     var readerName by remember { mutableStateOf("") }
     var showWelcome by remember { mutableStateOf(true) }
+
+    val finalExit: () -> Unit = {
+        role = "none"
+        readerId = 0L
+        readerName = ""
+        showWelcome = true
+        onFinalExit()
+    }
+    val logout: () -> Unit = {
+        role = "none"
+        readerId = 0L
+        readerName = ""
+        showWelcome = false
+    }
+    val openAdmin: () -> Unit = { role = "admin"; showWelcome = false }
+    val openReader: (Long, String) -> Unit = { id, name ->
+        readerId = id
+        readerName = name
+        role = "reader"
+        showWelcome = false
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Cream) {
         val isWelcome = role == "none" && showWelcome
@@ -146,19 +188,24 @@ private fun LaTahjurApp(db: AppDb) {
                 )
             }
             when (role) {
-                "admin" -> AdminHome(db) { role = "none" }
-                "reader" -> ReaderHome(db, readerId, readerName) { role = "none" }
+                "admin" -> AdminHome(db, onLogout = logout, onFinalExit = finalExit)
+                "reader" -> GuestHome(
+                    db = db,
+                    readerIdFilter = readerId,
+                    isReader = true,
+                    onAdmin = openAdmin,
+                    onReader = openReader,
+                    onLogout = logout,
+                    onFinalExit = finalExit
+                )
                 else -> if (showWelcome) {
                     WelcomeScreen(onEnter = { showWelcome = false })
                 } else {
                     GuestHome(
                         db = db,
-                        onAdmin = { role = "admin" },
-                        onReader = { id, name ->
-                            readerId = id
-                            readerName = name
-                            role = "reader"
-                        }
+                        onAdmin = openAdmin,
+                        onReader = openReader,
+                        onFinalExit = finalExit
                     )
                 }
             }
@@ -169,35 +216,36 @@ private fun LaTahjurApp(db: AppDb) {
 @Composable
 private fun GuestHome(
     db: AppDb,
+    readerIdFilter: Long? = null,
+    isReader: Boolean = false,
     onAdmin: () -> Unit,
-    onReader: (Long, String) -> Unit
+    onReader: (Long, String) -> Unit,
+    onLogout: (() -> Unit)? = null,
+    onFinalExit: () -> Unit
 ) {
     var tab by remember { mutableStateOf("الجدول") }
-    var showLogin by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     val readers = remember(refresh) { db.getReaders() }
-    val assignments = remember(refresh) { db.getAssignments() }
+    val assignments = remember(refresh, readerIdFilter) { db.getAssignments(readerIdFilter) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (showLogin) {
-                LoginScreen(
+            when (tab) {
+                "الجدول" -> ScheduleScreen(
                     db = db,
-                    onAdmin = onAdmin,
-                    onReader = onReader,
-                    onBack = { showLogin = false }
+                    readers = readers,
+                    assignments = assignments,
+                    onChanged = { refresh++ },
+                    canManage = false
                 )
-            } else {
-                when (tab) {
-                    "الجدول" -> ScheduleScreen(
-                        db = db,
-                        readers = readers,
-                        assignments = assignments,
-                        onChanged = { refresh++ },
-                        canManage = false
-                    )
-                    else -> SettingsScreen(onLogin = { showLogin = true })
-                }
+                else -> SettingsScreen(
+                    db = db,
+                    isAdmin = false,
+                    onAdminLogin = onAdmin,
+                    onReaderLogin = onReader,
+                    onLogout = onLogout,
+                    onFinalExit = onFinalExit
+                )
             }
         }
         Box(
@@ -214,12 +262,12 @@ private fun GuestHome(
             ) {
                 listOf("الجدول", "الإعدادات").forEach { item ->
                     NavigationBarItem(
-                        selected = tab == item && !showLogin,
-                        onClick = { showLogin = false; tab = item },
+                        selected = tab == item,
+                        onClick = { tab = item },
                         icon = {
                             Text(
                                 if (item == "الجدول") "▦" else "⚙",
-                                color = if (tab == item && !showLogin) Gold else Color.White
+                                color = if (tab == item) Gold else Color.White
                             )
                         },
                         label = { Text(item, fontSize = 10.sp, color = Color.White) },
@@ -458,12 +506,15 @@ private fun LoginScreen(
 }
 
 @Composable
-private fun AdminHome(db: AppDb, onLogout: () -> Unit) {
-    var tab by remember { mutableStateOf("الرئيسية") }
+private fun AdminHome(
+    db: AppDb,
+    onLogout: () -> Unit,
+    onFinalExit: () -> Unit
+) {
+    var tab by remember { mutableStateOf("الجدول") }
     var refresh by remember { mutableIntStateOf(0) }
     val readers = remember(refresh) { db.getReaders() }
     val assignments = remember(refresh) { db.getAssignments() }
-    val stats = remember(refresh) { db.getStats() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -473,17 +524,27 @@ private fun AdminHome(db: AppDb, onLogout: () -> Unit) {
         ) {
             Column {
                 Text("معهد القرآن الكريم في الكميت", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text("لوحة إدارة المعهد", color = Color.White, fontSize = 12.sp)
+                Text("وحدة التلاوة", color = Color.White, fontSize = 12.sp)
             }
-            TextButton(onClick = onLogout) { Text("خروج", color = Color.White) }
+            TextButton(onClick = onFinalExit) { Text("خروج نهائي", color = Color.White) }
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                "الرئيسية" -> DashboardScreen(stats, assignments.size, onOpenSchedule = { tab = "الجدول" }, onOpenReaders = { tab = "القراء" }, onOpenReports = { tab = "التقارير" })
-                "الجدول" -> ScheduleScreen(db, readers, assignments, onChanged = { refresh++ })
-                "القراء" -> ReadersScreen(db, readers) { refresh++ }
-                "التقارير" -> ReportsScreen(stats)
-                else -> SettingsScreen(onLogout = onLogout)
+                "الجدول" -> ScheduleScreen(
+                    db = db,
+                    readers = readers,
+                    assignments = assignments,
+                    onChanged = { refresh++ },
+                    canManage = true
+                )
+                else -> SettingsScreen(
+                    db = db,
+                    isAdmin = true,
+                    onAdminLogin = {},
+                    onReaderLogin = { _, _ -> },
+                    onLogout = onLogout,
+                    onFinalExit = onFinalExit
+                )
             }
         }
         Box(
@@ -498,12 +559,16 @@ private fun AdminHome(db: AppDb, onLogout: () -> Unit) {
                 contentColor = Color.White,
                 tonalElevation = 0.dp
             ) {
-                val tabs = listOf("الرئيسية", "الجدول", "القراء", "التقارير", "الإعدادات")
-                tabs.forEach { item ->
+                listOf("الجدول", "الإعدادات").forEach { item ->
                     NavigationBarItem(
                         selected = tab == item,
                         onClick = { tab = item },
-                        icon = { Text(when (item) { "الرئيسية" -> "⌂"; "الجدول" -> "▦"; "القراء" -> "♙"; "التقارير" -> "▤"; else -> "⚙" }, color = if (tab == item) Gold else Color.White) },
+                        icon = {
+                            Text(
+                                if (item == "الجدول") "▦" else "⚙",
+                                color = if (tab == item) Gold else Color.White
+                            )
+                        },
                         label = { Text(item, fontSize = 10.sp, color = Color.White) },
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
                             selectedIconColor = Gold,
@@ -528,304 +593,68 @@ private fun PageTitle(title: String, subtitle: String = "") {
 }
 
 @Composable
-private fun DashboardScreen(
-    stats: AppStats,
-    assignmentCount: Int,
-    onOpenSchedule: () -> Unit,
-    onOpenReaders: () -> Unit,
-    onOpenReports: () -> Unit
+private fun ReadersScreen(
+    db: AppDb,
+    readers: List<ReaderRow>,
+    onChanged: () -> Unit,
+    onClose: () -> Unit
 ) {
-    val targetProgress = if (stats.totalPages == 0) 0f
-        else (stats.completedPages.toFloat() / stats.totalPages.toFloat()).coerceIn(0f, 1f)
-    val progress by animateFloatAsState(
-        targetValue = targetProgress,
-        animationSpec = tween(900, easing = FastOutSlowInEasing),
-        label = "dashboard-progress"
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text("أهلاً بك في المعهد", color = Ink.copy(alpha = 0.62f), fontSize = 13.sp)
-                Text("لوحة المتابعة", color = Petrol, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Petrol),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("ق", color = Gold, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        MagicHeroCard(
-            progress = progress,
-            completed = stats.completedPages,
-            total = stats.totalPages,
-            onOpenSchedule = onOpenSchedule
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("ملخص الختمة", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("تحديث مباشر من الجهاز", color = Ink.copy(alpha = 0.5f), fontSize = 10.sp)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MagicMetricCard("القراء النشطون", stats.activeReaders, "مشارك", Modifier.weight(1f), onOpenReaders)
-                MagicMetricCard("أيام التوزيع", assignmentCount, "جدول يومي", Modifier.weight(1f), onOpenSchedule)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MagicMetricCard("الصفحات المكتملة", stats.completedPages, "قراءة مؤكدة", Modifier.weight(1f), onOpenReports)
-                MagicMetricCard("الصفحات المكلفة", stats.totalPages, "ضمن الجدول", Modifier.weight(1f), onOpenSchedule)
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("الوصول السريع", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MagicQuickAction("جدول الختمة", "توزيع ومتابعة", "▦", Modifier.weight(1f), onOpenSchedule)
-                MagicQuickAction("القراء", "إدارة المشاركين", "♙", Modifier.weight(1f), onOpenReaders)
-                MagicQuickAction("التقارير", "نسب الإنجاز", "▤", Modifier.weight(1f), onOpenReports)
-            }
-        }
-
-        Text(
-            "معهد القرآن الكريم في الكميت · وحدة التلاوة",
-            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-            color = Ink.copy(alpha = 0.55f),
-            fontSize = 11.sp
-        )
-    }
-}
-
-/** Magic UI-inspired native Compose hero: animated grid + travelling border beam + shimmer CTA. */
-@Composable
-private fun MagicHeroCard(
-    progress: Float,
-    completed: Int,
-    total: Int,
-    onOpenSchedule: () -> Unit
-) {
-    val transition = rememberInfiniteTransition(label = "hero-beam")
-    val beamPosition by transition.animateFloat(
-        initialValue = -0.25f,
-        targetValue = 1.25f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "beam-position"
-    )
-    val shimmerPosition by transition.animateFloat(
-        initialValue = -0.8f,
-        targetValue = 1.8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmer-position"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF073B35), Petrol, Color(0xFF176E61))))
-    ) {
-        Canvas(Modifier.matchParentSize()) {
-            val gap = 34.dp.toPx()
-            var x = 0f
-            while (x < size.width) {
-                drawLine(Gold.copy(alpha = 0.075f), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
-                x += gap
-            }
-            var y = 0f
-            while (y < size.height) {
-                drawLine(Gold.copy(alpha = 0.055f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
-                y += gap
-            }
-        }
-
-        Canvas(Modifier.matchParentSize().padding(1.dp)) {
-            drawRoundRect(
-                brush = Brush.sweepGradient(
-                    colors = listOf(Color.Transparent, Gold.copy(alpha = 0.9f), Color.White.copy(alpha = 0.24f), Color.Transparent),
-                    center = Offset(size.width * beamPosition.coerceIn(0f, 1f), size.height * 0.5f)
-                ),
-                style = Stroke(width = 1.6.dp.toPx())
-            )
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("بَرنامجُ لِكَيْ لا يُهْجَر", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Box(
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Text("لوحة المعهد", color = Color.White, fontSize = 10.sp)
-                }
-            }
-
-            Text(
-                "كل صفحةٍ تُقرّبنا\nمن إتمام الختمة",
-                color = Color.White,
-                fontSize = 25.sp,
-                lineHeight = 33.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text("تابع تكليفات القرّاء وإنجاز الصفحات من مكان واحد.", color = Color.White.copy(alpha = 0.76f), fontSize = 12.sp)
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text("الإنجاز المسجل", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
-                    Text("\$completed من \$total صفحة", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
-                Text("\${(progress * 100).toInt()}%", color = Gold, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-            }
-            Box(
-                modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(30.dp)).background(Color.White.copy(alpha = 0.18f))
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxWidth(progress).height(9.dp).clip(RoundedCornerShape(30.dp))
-                        .background(Brush.horizontalGradient(listOf(Gold, Color(0xFFF4DFA4))))
-                )
-            }
-
-            Button(
-                onClick = onOpenSchedule,
-                modifier = Modifier.fillMaxWidth().border(
-                    1.dp,
-                    Brush.linearGradient(
-                        listOf(Gold.copy(alpha = 0.25f), Color.White.copy(alpha = 0.35f + 0.65f * ((shimmerPosition + 0.8f) / 2.6f).coerceIn(0f, 1f)), Gold.copy(alpha = 0.35f))
-                    ),
-                    RoundedCornerShape(16.dp)
-                ),
-                shape = RoundedCornerShape(16.dp),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF173E37))
-            ) {
-                Text("فتح جدول الختمة  →", fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-/** Magic UI NumberTicker-inspired stat tile with a calm animated count. */
-@Composable
-private fun MagicMetricCard(
-    title: String,
-    value: Int,
-    caption: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val animatedValue by animateIntAsState(
-        targetValue = value,
-        animationSpec = tween(850, easing = FastOutSlowInEasing),
-        label = "metric-\$title"
-    )
-    Card(
-        modifier = modifier.clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick)
-            .border(1.dp, Brush.linearGradient(listOf(Color.White, Color(0xFFE5D7B8))), RoundedCornerShape(22.dp)),
-        colors = CardDefaults.cardColors(containerColor = CardDark),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        shape = RoundedCornerShape(22.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, color = Ink.copy(alpha = 0.72f), fontSize = 11.sp)
-            Text(animatedValue.toString(), color = Petrol, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-            Text(caption, color = Gold.copy(alpha = 0.95f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
-        }
-    }
-}
-
-@Composable
-private fun MagicQuickAction(
-    title: String,
-    subtitle: String,
-    symbol: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Card(
-        modifier = modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = SoftGreen),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(symbol, color = Petrol, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-            Text(title, color = Petrol, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Ink.copy(alpha = 0.65f), fontSize = 9.sp)
-        }
-    }
-}
-
-@Composable
-private fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = CardDark), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
-        Column(Modifier.padding(14.dp)) {
-            Text(value, color = Petrol, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text(title, color = Ink, fontSize = 12.sp)
-        }
-    }
-}
-
-@Composable
-private fun ReadersScreen(db: AppDb, readers: List<ReaderRow>, onChanged: () -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            PageTitle("إدارة القراء", "حساب مستقل لكل قارئ")
-            Button(onClick = { showAdd = true }) { Text("إضافة قارئ") }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("إدارة القراء", color = Gold, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onClose) { Text("إغلاق", color = Color.White) }
+                Button(onClick = { showAdd = true }) { Text("إضافة قارئ") }
+            }
         }
-        OutlinedTextField(value = filter, onValueChange = { filter = it }, label = { Text("البحث باسم القارئ") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = filter,
+            onValueChange = { filter = it },
+            label = { Text("البحث باسم القارئ") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        Spacer(Modifier.height(8.dp))
         val visible = readers.filter { it.name.contains(filter, ignoreCase = true) }
         if (visible.isEmpty()) Text("لا يوجد قراء مسجلون. أضف أول قارئ للبدء.", color = Ink)
         visible.forEach { reader ->
-            Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = CardDark)) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                colors = CardDefaults.cardColors(containerColor = CardDark)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text(reader.name, color = Ink, fontWeight = FontWeight.Bold)
-                        Text(if (reader.active) "حساب نشط" else "حساب موقوف", color = if (reader.active) Petrol else Color.Red, fontSize = 12.sp)
+                        Text(
+                            if (reader.active) "حساب نشط" else "حساب موقوف",
+                            color = if (reader.active) Gold else Color.Red,
+                            fontSize = 12.sp
+                        )
                         if (reader.email.isNotBlank()) Text(reader.email, color = Ink.copy(alpha = 0.6f), fontSize = 11.sp)
                         if (reader.phone.isNotBlank()) Text(reader.phone, color = Ink.copy(alpha = 0.6f), fontSize = 11.sp)
                     }
                     TextButton(onClick = { db.setReaderActive(reader.id, !reader.active); onChanged() }) {
-                        Text(if (reader.active) "إيقاف" else "تفعيل", color = Petrol)
+                        Text(if (reader.active) "إيقاف" else "تفعيل", color = Gold)
                     }
                 }
             }
         }
     }
-    if (showAdd) AddReaderDialog(db, onDismiss = { showAdd = false }, onSaved = { showAdd = false; onChanged() })
+    if (showAdd) {
+        AddReaderDialog(db, onDismiss = { showAdd = false }, onSaved = { showAdd = false; onChanged() })
+    }
 }
 
 @Composable
@@ -879,13 +708,14 @@ private fun ScheduleTableCell(
     width: androidx.compose.ui.unit.Dp,
     header: Boolean = false,
     highlighted: Boolean = false,
-    compact: Boolean = false
+    compact: Boolean = false,
+    sizeScale: Float = 1f
 ) {
     val paper = Color(0xFFFAF9F5)
     val paperHeader = Color(0xFFE9E7DF)
     val paperDone = Color(0xFFEAF0E9)
     Box(
-        modifier = Modifier.width(width).height(if (header) 29.dp else 25.dp)
+        modifier = Modifier.width(width).height((if (header) 29.dp else 25.dp) * sizeScale)
             .background(if (header) paperHeader else if (highlighted) paperDone else paper)
             .border(0.7.dp, Color(0xFF77766F))
             .padding(horizontal = 1.dp, vertical = 1.dp),
@@ -894,15 +724,15 @@ private fun ScheduleTableCell(
         Text(
             text = value,
             color = Color(0xFF242521),
-            fontSize = when {
+            fontSize = (when {
                 header && compact -> 7.sp
                 header -> 9.sp
                 compact -> 7.5.sp
                 else -> 9.sp
-            },
+            }) * sizeScale,
             fontWeight = if (header || highlighted) FontWeight.Bold else FontWeight.Medium,
             textAlign = TextAlign.Center,
-            lineHeight = if (compact) 8.sp else 10.sp,
+            lineHeight = (if (compact) 8.sp else 10.sp) * sizeScale,
             maxLines = if (header) 2 else 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -913,6 +743,125 @@ private data class MonthScheduleRow(
     val date: String,
     val assignment: AssignmentRow?
 )
+
+private fun drawPdfText(
+    canvas: PdfCanvas,
+    text: String,
+    left: Int,
+    top: Int,
+    width: Int,
+    height: Int,
+    textSize: Float,
+    color: Int = android.graphics.Color.BLACK,
+    alignment: Layout.Alignment = Layout.Alignment.ALIGN_CENTER,
+    bold: Boolean = false
+) {
+    if (text.isBlank()) return
+    val paint = TextPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        this.textSize = textSize
+        typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+    }
+    val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, (width - 6).coerceAtLeast(1))
+        .setAlignment(alignment)
+        .setTextDirection(TextDirectionHeuristics.RTL)
+        .setIncludePad(false)
+        .setMaxLines(2)
+        .build()
+    canvas.save()
+    canvas.translate(left + 3f, top + ((height - layout.height).coerceAtLeast(0) / 2f))
+    layout.draw(canvas)
+    canvas.restore()
+}
+
+private fun createMonthlySchedulePdf(
+    monthTitle: String,
+    rows: List<MonthScheduleRow>
+): PdfDocument {
+    val document = PdfDocument()
+    val pageWidth = 595
+    val pageHeight = 842
+    val margin = 20
+    val columnWidths = intArrayOf(78, 65, 48, 135, 48, 181)
+    val headers = listOf("التاريخ", "اليوم", "الصفحة", "القارئ الأول", "الصفحة", "القارئ الثاني")
+    val pages = rows.chunked(20).ifEmpty { listOf(emptyList()) }
+
+    pages.forEachIndexed { pageIndex, pageRows ->
+        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
+        val page = document.startPage(pageInfo)
+        val canvas = page.canvas
+        canvas.drawColor(android.graphics.Color.WHITE)
+
+        drawPdfText(canvas, "الختمة القرآنية اليومية", margin, 22, pageWidth - margin * 2, 34, 19f, bold = true)
+        drawPdfText(canvas, "معهد القرآن الكريم في الكميت - وحدة التلاوة", margin, 57, pageWidth - margin * 2, 26, 13f, bold = true)
+        drawPdfText(canvas, monthTitle, margin, 83, pageWidth - margin * 2, 22, 12f, bold = true)
+        drawPdfText(
+            canvas,
+            "صفحة ${pageIndex + 1} من ${pages.size}",
+            margin,
+            812,
+            pageWidth - margin * 2,
+            18,
+            9f,
+            color = android.graphics.Color.DKGRAY
+        )
+
+        var y = 112
+        var right = pageWidth - margin
+        headers.forEachIndexed { index, header ->
+            val width = columnWidths[index]
+            val left = right - width
+            val fill = PdfPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(232, 230, 222)
+                style = PdfPaint.Style.FILL
+            }
+            val border = PdfPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(105, 105, 98)
+                style = PdfPaint.Style.STROKE
+                strokeWidth = 0.8f
+            }
+            canvas.drawRect(left.toFloat(), y.toFloat(), right.toFloat(), (y + 28).toFloat(), fill)
+            canvas.drawRect(left.toFloat(), y.toFloat(), right.toFloat(), (y + 28).toFloat(), border)
+            drawPdfText(canvas, header, left, y, width, 28, 9f, bold = true)
+            right = left
+        }
+        y += 28
+
+        pageRows.forEachIndexed { rowIndex, row ->
+            val a = row.assignment
+            val values = listOf(
+                formattedScheduleDate(row.date),
+                arabicWeekday(row.date),
+                a?.pageOne?.toString() ?: "",
+                a?.readerOneName ?: "",
+                a?.pageTwo?.toString() ?: "",
+                a?.readerTwoName ?: ""
+            )
+            val fill = PdfPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+                color = if (rowIndex % 2 == 0) android.graphics.Color.rgb(250, 249, 245)
+                    else android.graphics.Color.rgb(242, 241, 235)
+                style = PdfPaint.Style.FILL
+            }
+            val border = PdfPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(125, 124, 116)
+                style = PdfPaint.Style.STROKE
+                strokeWidth = 0.6f
+            }
+            right = pageWidth - margin
+            values.forEachIndexed { index, value ->
+                val width = columnWidths[index]
+                val left = right - width
+                canvas.drawRect(left.toFloat(), y.toFloat(), right.toFloat(), (y + 31).toFloat(), fill)
+                canvas.drawRect(left.toFloat(), y.toFloat(), right.toFloat(), (y + 31).toFloat(), border)
+                drawPdfText(canvas, value, left, y, width, 31, if (index == 3 || index == 5) 8.5f else 9f)
+                right = left
+            }
+            y += 31
+        }
+        document.finishPage(page)
+    }
+    return document
+}
 
 @Composable
 private fun ScheduleScreen(
@@ -926,13 +875,19 @@ private fun ScheduleScreen(
     var showAuto by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AssignmentRow?>(null) }
     var search by remember { mutableStateOf("") }
+    var tableZoom by remember { mutableFloatStateOf(1f) }
+    var reportMessage by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val transformState = rememberTransformableState { zoomChange, _, _ ->
+        tableZoom = (tableZoom * zoomChange).coerceIn(0.78f, 1.75f)
+    }
+    val activeReaders = readers.filter { it.active }
 
     // The displayed month starts from the device's current local calendar.
     val deviceCalendar = remember { Calendar.getInstance() }
     var selectedYear by remember { mutableIntStateOf(deviceCalendar.get(Calendar.YEAR)) }
     var selectedMonth by remember { mutableIntStateOf(deviceCalendar.get(Calendar.MONTH)) }
 
-    val activeReaders = readers.filter { it.active }
     val monthDates = remember(selectedYear, selectedMonth) {
         val calendar = Calendar.getInstance()
         calendar.set(Calendar.YEAR, selectedYear)
@@ -989,122 +944,150 @@ private fun ScheduleScreen(
         search = ""
     }
 
+    val reportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) {
+            val pdf = createMonthlySchedulePdf(monthTitle, monthRows)
+            try {
+                val stream = context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("تعذر فتح مكان حفظ التقرير")
+                stream.use { pdf.writeTo(it) }
+                reportMessage = "تم حفظ تقرير $monthTitle بصيغة PDF"
+            } catch (e: Exception) {
+                reportMessage = e.message ?: "تعذر إنشاء التقرير"
+            } finally {
+                pdf.close()
+            }
+        }
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val tableWidth = maxWidth
-                val compact = tableWidth < 420.dp
-                // Keep the same six-column order while proportionally fitting the device width.
-                val dateWidth = tableWidth * 0.17f
-                val weekdayWidth = tableWidth * 0.12f
-                val pageWidth = tableWidth * 0.09f
-                val readerWidth = tableWidth * 0.265f
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth().transformable(
+                    state = transformState,
+                    canPan = { false }
+                )
+            ) {
+                val availableWidth = maxWidth
+                val tableWidth = availableWidth * tableZoom
+                val compact = availableWidth < 420.dp
 
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .background(Color(0xFFF7F6F0))
-                        .border(1.2.dp, Color(0xFF55564F))
-                        .padding(5.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .background(Color(0xFFF1F0EA))
-                            .border(1.dp, Color(0xFF666760))
-                            .padding(6.dp)
-                            .border(0.7.dp, Color(0xFF8A8981))
-                            .padding(horizontal = 5.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.width(tableWidth)
+                            .background(Color(0xFFF7F6F0))
+                            .border(1.2.dp, Color(0xFF55564F))
+                            .padding(5.dp)
                     ) {
-                        Text(
-                            "الختمة القرآنية اليومية (برنامج لكي لا تهجر)",
-                            color = Color(0xFF282923),
-                            fontSize = if (compact) 13.sp else 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 19.sp
-                        )
-                        Text(
-                            "معهد القرآن الكريم في الكميت - وحدة التلاوة",
-                            color = Color(0xFF282923),
-                            fontSize = if (compact) 11.sp else 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(30.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { changeMonth(-1) }) {
-                            Text("›", color = Color(0xFF35362F), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                                .background(Color(0xFFF1F0EA))
+                                .border(1.dp, Color(0xFF666760))
+                                .padding(6.dp)
+                                .border(0.7.dp, Color(0xFF8A8981))
+                                .padding(horizontal = 5.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                "الختمة القرآنية اليومية (برنامج لكي لا تهجر)",
+                                color = Color(0xFF282923),
+                                fontSize = if (compact) 13.sp * tableZoom else 16.sp * tableZoom,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 19.sp * tableZoom
+                            )
+                            Text(
+                                "معهد القرآن الكريم في الكميت - وحدة التلاوة",
+                                color = Color(0xFF282923),
+                                fontSize = if (compact) 11.sp * tableZoom else 14.sp * tableZoom,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
                         }
-                        Text(
-                            monthTitle,
-                            color = Color(0xFF282923),
-                            fontSize = if (compact) 10.sp else 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        TextButton(onClick = { changeMonth(1) }) {
-                            Text("‹", color = Color(0xFF35362F), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(30.dp * tableZoom),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { changeMonth(-1) }) {
+                                Text("›", color = Color(0xFF35362F), fontSize = 20.sp * tableZoom, fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                monthTitle,
+                                color = Color(0xFF282923),
+                                fontSize = (if (compact) 10.sp else 12.sp) * tableZoom,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            TextButton(onClick = { changeMonth(1) }) {
+                                Text("‹", color = Color(0xFF35362F), fontSize = 20.sp * tableZoom, fontWeight = FontWeight.Bold)
+                            }
                         }
-                    }
 
-                    Row(Modifier.fillMaxWidth()) {
-                        ScheduleTableCell("التاريخ", dateWidth, header = true, compact = compact)
-                        ScheduleTableCell("اليوم", weekdayWidth, header = true, compact = compact)
-                        ScheduleTableCell("الصفحة", pageWidth, header = true, compact = compact)
-                        ScheduleTableCell("القارئ الأول", readerWidth, header = true, compact = compact)
-                        ScheduleTableCell("الصفحة", pageWidth, header = true, compact = compact)
-                        ScheduleTableCell("القارئ الثاني", readerWidth, header = true, compact = compact)
-                    }
+                        val dateWidth = tableWidth * 0.17f
+                        val weekdayWidth = tableWidth * 0.12f
+                        val pageWidth = tableWidth * 0.09f
+                        val readerWidth = tableWidth * 0.265f
+                        Row(Modifier.fillMaxWidth()) {
+                            ScheduleTableCell("التاريخ", dateWidth, header = true, compact = compact, sizeScale = tableZoom)
+                            ScheduleTableCell("اليوم", weekdayWidth, header = true, compact = compact, sizeScale = tableZoom)
+                            ScheduleTableCell("الصفحة", pageWidth, header = true, compact = compact, sizeScale = tableZoom)
+                            ScheduleTableCell("القارئ الأول", readerWidth, header = true, compact = compact, sizeScale = tableZoom)
+                            ScheduleTableCell("الصفحة", pageWidth, header = true, compact = compact, sizeScale = tableZoom)
+                            ScheduleTableCell("القارئ الثاني", readerWidth, header = true, compact = compact, sizeScale = tableZoom)
+                        }
 
-                    if (visible.isEmpty()) {
-                        Text(
-                            "لا توجد نتائج مطابقة للبحث في هذا الشهر.",
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                            color = Color(0xFF383932),
-                            fontSize = 11.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    } else {
-                        visible.forEachIndexed { index, row ->
-                            val a = row.assignment
-                            Row(
-                                modifier = Modifier.clickable(enabled = canManage && a != null) {
-                                    if (a != null) editing = a
+                        if (visible.isEmpty()) {
+                            Text(
+                                "لا توجد نتائج مطابقة للبحث في هذا الشهر.",
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                                color = Color(0xFF383932),
+                                fontSize = 11.sp * tableZoom,
+                                textAlign = TextAlign.Center
+                            )
+                        } else {
+                            visible.forEachIndexed { index, row ->
+                                val a = row.assignment
+                                Row(
+                                    modifier = Modifier.clickable(enabled = canManage && a != null) {
+                                        if (a != null) editing = a
+                                    }
+                                ) {
+                                    ScheduleTableCell(
+                                        formattedScheduleDate(row.date), dateWidth,
+                                        highlighted = index % 2 == 0, compact = compact, sizeScale = tableZoom
+                                    )
+                                    ScheduleTableCell(
+                                        arabicWeekday(row.date), weekdayWidth,
+                                        highlighted = index % 2 == 0, compact = compact, sizeScale = tableZoom
+                                    )
+                                    ScheduleTableCell(
+                                        a?.pageOne?.toString() ?: "", pageWidth,
+                                        highlighted = a?.doneOne == true, compact = compact, sizeScale = tableZoom
+                                    )
+                                    ScheduleTableCell(
+                                        a?.let { it.readerOneName + if (it.doneOne) " ✓" else "" } ?: "",
+                                        readerWidth, highlighted = a?.doneOne == true, compact = compact, sizeScale = tableZoom
+                                    )
+                                    ScheduleTableCell(
+                                        a?.pageTwo?.toString() ?: "", pageWidth,
+                                        highlighted = a?.doneTwo == true, compact = compact, sizeScale = tableZoom
+                                    )
+                                    ScheduleTableCell(
+                                        a?.let { it.readerTwoName + if (it.doneTwo) " ✓" else "" } ?: "",
+                                        readerWidth, highlighted = a?.doneTwo == true, compact = compact, sizeScale = tableZoom
+                                    )
                                 }
-                            ) {
-                                ScheduleTableCell(
-                                    formattedScheduleDate(row.date), dateWidth,
-                                    highlighted = index % 2 == 0, compact = compact
-                                )
-                                ScheduleTableCell(
-                                    arabicWeekday(row.date), weekdayWidth,
-                                    highlighted = index % 2 == 0, compact = compact
-                                )
-                                ScheduleTableCell(
-                                    a?.pageOne?.toString() ?: "", pageWidth,
-                                    highlighted = a?.doneOne == true, compact = compact
-                                )
-                                ScheduleTableCell(
-                                    a?.let { it.readerOneName + if (it.doneOne) " ✓" else "" } ?: "",
-                                    readerWidth, highlighted = a?.doneOne == true, compact = compact
-                                )
-                                ScheduleTableCell(
-                                    a?.pageTwo?.toString() ?: "", pageWidth,
-                                    highlighted = a?.doneTwo == true, compact = compact
-                                )
-                                ScheduleTableCell(
-                                    a?.let { it.readerTwoName + if (it.doneTwo) " ✓" else "" } ?: "",
-                                    readerWidth, highlighted = a?.doneTwo == true, compact = compact
-                                )
                             }
                         }
                     }
@@ -1118,6 +1101,25 @@ private fun ScheduleScreen(
             label = { Text("بحث بالتاريخ أو اليوم أو الصفحة أو القارئ") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
+        )
+        OutlinedButton(
+            onClick = {
+                val fileName = "Schedule_${selectedYear}_${(selectedMonth + 1).toString().padStart(2, '0')}.pdf"
+                reportLauncher.launch(fileName)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("تقرير الجدول PDF")
+        }
+        if (reportMessage.isNotBlank()) {
+            Text(reportMessage, color = Gold, fontSize = 11.sp)
+        }
+        Text(
+            "كبّر أو صغّر الجدول بإصبعين.",
+            modifier = Modifier.fillMaxWidth(),
+            color = MutedText,
+            fontSize = 10.sp,
+            textAlign = TextAlign.Center
         )
 
         if (canManage) {
@@ -1189,15 +1191,6 @@ private fun AutoDistributionDialog(
 }
 
 @Composable
-private fun AssignmentLine(page: String, reader: String, done: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(page, color = Ink, fontWeight = FontWeight.Medium)
-        Text(reader, color = Ink)
-        Text(if (done) "مكتملة ✓" else "لم تُنجز", color = if (done) Petrol else Ink.copy(alpha = 0.55f), fontSize = 11.sp)
-    }
-}
-
-@Composable
 private fun ReaderSelector(label: String, readers: List<ReaderRow>, selectedId: Long, onSelected: (Long) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val selectedName = readers.firstOrNull { it.id == selectedId }?.name ?: "اختر القارئ"
@@ -1257,26 +1250,19 @@ private fun AddAssignmentDialog(
 }
 
 @Composable
-private fun ReportsScreen(stats: AppStats) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        PageTitle("التقارير والإحصائيات", "ملخص الأداء المسجل على هذا الجهاز")
-        StatCard("القراء النشطون", stats.activeReaders.toString(), Modifier.fillMaxWidth())
-        Spacer(Modifier.height(8.dp))
-        StatCard("أيام التوزيع", stats.assignments.toString(), Modifier.fillMaxWidth())
-        Spacer(Modifier.height(8.dp))
-        StatCard("الصفحات المكلفة", stats.totalPages.toString(), Modifier.fillMaxWidth())
-        Spacer(Modifier.height(8.dp))
-        StatCard("الصفحات المكتملة", stats.completedPages.toString(), Modifier.fillMaxWidth())
-        Spacer(Modifier.height(14.dp))
-        Text("تصدير PDF وExcel والنسخ الاحتياطي المجدول ضمن مراحل الاستكمال التالية.", color = Ink.copy(alpha = 0.75f))
-    }
-}
-
-@Composable
 private fun SettingsScreen(
-    onLogin: (() -> Unit)? = null,
-    onLogout: (() -> Unit)? = null
+    db: AppDb,
+    isAdmin: Boolean,
+    onAdminLogin: () -> Unit,
+    onReaderLogin: (Long, String) -> Unit,
+    onLogout: (() -> Unit)? = null,
+    onFinalExit: () -> Unit
 ) {
+    var showLogin by remember { mutableStateOf(false) }
+    var showReaders by remember { mutableStateOf(false) }
+    var readersRefresh by remember { mutableIntStateOf(0) }
+    val readers = remember(readersRefresh) { db.getReaders() }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         PageTitle("الإعدادات", "إعدادات المعهد والحماية")
         Card(
@@ -1290,72 +1276,71 @@ private fun SettingsScreen(
                 Text("حالة البيانات: محلية وتعمل دون إنترنت", color = Gold)
                 Text("المزامنة السحابية: غير مفعّلة بعد", color = Color(0xFFE0B45C))
                 Text(
-                    "لتفعيل دخول القارئ من هاتف مستقل ومزامنة البيانات، يلزم ربط مشروع Firebase الرسمي للمعهد.",
+                    "البيانات محفوظة على هذا الجهاز. لا تحذف التطبيق أو تمسح بياناته إذا أردت الاحتفاظ بالسجل.",
                     color = Ink.copy(alpha = 0.75f),
                     fontSize = 12.sp
                 )
-                if (onLogin != null) {
+
+                if (isAdmin) {
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = onLogin, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { showReaders = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("إدارة القراء")
+                    }
+                } else {
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = { showLogin = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("تسجيل الدخول")
                     }
                 }
+
                 if (onLogout != null) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                     OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
                         Text("تسجيل الخروج")
                     }
                 }
+
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onFinalExit, modifier = Modifier.fillMaxWidth()) {
+                    Text("الخروج النهائي من التطبيق")
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text("الإصدار 0.1.0 – نسخة تأسيسية", color = Ink.copy(alpha = 0.65f), fontSize = 12.sp)
+        Text("الإصدار 0.1.0", color = Ink.copy(alpha = 0.65f), fontSize = 12.sp)
     }
-}
 
-@Composable
-private fun ReaderHome(db: AppDb, readerId: Long, readerName: String, onLogout: () -> Unit) {
-    var refresh by remember { mutableIntStateOf(0) }
-    val assignments = remember(refresh) { db.getAssignments(readerId) }
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().background(Petrol).padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text("تكليفاتي", color = Gold, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                Text(readerName, color = Color.White)
-            }
-            TextButton(onClick = onLogout) { Text("خروج", color = Color.White) }
-        }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            PageTitle("القراءات المخصصة لك", "افتح التكليف ثم أكد إتمام القراءة بعد الانتهاء")
-            val mine = assignments.flatMap { a ->
-                buildList {
-                    if (a.readerOneId == readerId) add(Triple(a, 1, a.doneOne))
-                    if (a.readerTwoId == readerId) add(Triple(a, 2, a.doneTwo))
-                }
-            }
-            if (mine.isEmpty()) Text("لا توجد تكليفات مسجلة لك حالياً.", color = Ink)
-            mine.forEach { (a, slot, done) ->
-                val page = if (slot == 1) a.pageOne else a.pageTwo
-                Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = CardDark)) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(a.date, color = Petrol, fontWeight = FontWeight.Bold)
-                        Text("الصفحة المخصصة: " + page, color = Ink, fontSize = 20.sp)
-                        Spacer(Modifier.height(8.dp))
-                        if (done) {
-                            Text("تم تأكيد إتمام القراءة ✓", color = Petrol, fontWeight = FontWeight.Bold)
-                        } else {
-                            Button(onClick = { db.markDone(a.id, slot); refresh++ }, modifier = Modifier.fillMaxWidth()) {
-                                Text("تأكيد إتمام القراءة")
-                            }
-                        }
-                    }
-                }
+    if (showLogin) {
+        Dialog(onDismissRequest = { showLogin = false }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp).heightIn(max = 680.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = CardDark
+            ) {
+                LoginScreen(
+                    db = db,
+                    onAdmin = onAdminLogin,
+                    onReader = onReaderLogin,
+                    onBack = { showLogin = false }
+                )
             }
         }
-        Text("معهد القرآن الكريم في الكميت – وحدة التلاوة", modifier = Modifier.fillMaxWidth().background(Petrol).padding(12.dp), color = Color.White, fontSize = 11.sp)
+    }
+
+    if (showReaders) {
+        Dialog(onDismissRequest = { showReaders = false }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp).heightIn(max = 650.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = CardDark
+            ) {
+                ReadersScreen(
+                    db = db,
+                    readers = readers,
+                    onChanged = { readersRefresh++ },
+                    onClose = { showReaders = false }
+                )
+            }
+        }
     }
 }
