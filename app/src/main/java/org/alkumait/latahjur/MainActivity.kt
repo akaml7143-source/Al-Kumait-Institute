@@ -148,7 +148,7 @@ private fun LaTahjurApp(db: AppDb) {
                 else -> if (showWelcome) {
                     WelcomeScreen(onEnter = { showWelcome = false })
                 } else {
-                    LoginScreen(
+                    GuestHome(
                         db = db,
                         onAdmin = { role = "admin" },
                         onReader = { id, name ->
@@ -164,10 +164,81 @@ private fun LaTahjurApp(db: AppDb) {
 }
 
 @Composable
+private fun GuestHome(
+    db: AppDb,
+    onAdmin: () -> Unit,
+    onReader: (Long, String) -> Unit
+) {
+    var tab by remember { mutableStateOf("الجدول") }
+    var showLogin by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val readers = remember(refresh) { db.getReaders() }
+    val assignments = remember(refresh) { db.getAssignments() }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (showLogin) {
+                LoginScreen(
+                    db = db,
+                    onAdmin = onAdmin,
+                    onReader = onReader,
+                    onBack = { showLogin = false }
+                )
+            } else {
+                when (tab) {
+                    "الجدول" -> ScheduleScreen(
+                        db = db,
+                        readers = readers,
+                        assignments = assignments,
+                        onChanged = { refresh++ },
+                        canManage = false
+                    )
+                    else -> SettingsScreen(onLogin = { showLogin = true })
+                }
+            }
+        }
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            NavigationBar(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                    .background(Color(0xB91A302A))
+                    .border(1.dp, Gold.copy(alpha = 0.48f), RoundedCornerShape(28.dp)),
+                containerColor = Color.Transparent,
+                contentColor = Color.White,
+                tonalElevation = 0.dp
+            ) {
+                listOf("الجدول", "الإعدادات").forEach { item ->
+                    NavigationBarItem(
+                        selected = tab == item && !showLogin,
+                        onClick = { showLogin = false; tab = item },
+                        icon = {
+                            Text(
+                                if (item == "الجدول") "▦" else "⚙",
+                                color = if (tab == item && !showLogin) Gold else Color.White
+                            )
+                        },
+                        label = { Text(item, fontSize = 10.sp, color = Color.White) },
+                        colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                            selectedIconColor = Gold,
+                            selectedTextColor = Gold,
+                            indicatorColor = Color.White.copy(alpha = 0.12f),
+                            unselectedIconColor = Color.White,
+                            unselectedTextColor = Color.White
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun WelcomeScreen(onEnter: () -> Unit) {
     var trackWidthPx by remember { mutableIntStateOf(0) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
-    val thumbWidthPx = with(LocalDensity.current) { 52.dp.toPx() }
+    val thumbWidthPx = with(LocalDensity.current) { 44.dp.toPx() }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
@@ -194,21 +265,21 @@ private fun WelcomeScreen(onEnter: () -> Unit) {
             Spacer(Modifier.height(22.dp))
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().height(62.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(50.dp)
                         .clip(RoundedCornerShape(40.dp))
                         .background(Color.White.copy(alpha = 0.17f))
                         .border(1.dp, Gold.copy(alpha = 0.9f), RoundedCornerShape(40.dp))
                         .onSizeChanged { trackWidthPx = it.width },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("اسحب للدخول", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("اسحب للدخول", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Box(
                         modifier = Modifier.align(Alignment.CenterStart)
                             .offset {
                                 val maxOffset = (trackWidthPx - thumbWidthPx).coerceAtLeast(0f)
                                 IntOffset(x = (dragProgress * maxOffset).roundToInt(), y = 0)
                             }
-                            .size(52.dp)
+                            .size(44.dp)
                             .clip(RoundedCornerShape(50))
                             .background(Gold)
                             .pointerInput(trackWidthPx) {
@@ -226,12 +297,10 @@ private fun WelcomeScreen(onEnter: () -> Unit) {
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("➜", color = Petrol, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                        Text("➜", color = Petrol, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text("حرّك السهم إلى اليمين للدخول", color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
         }
     }
 }
@@ -240,7 +309,8 @@ private fun WelcomeScreen(onEnter: () -> Unit) {
 private fun LoginScreen(
     db: AppDb,
     onAdmin: () -> Unit,
-    onReader: (Long, String) -> Unit
+    onReader: (Long, String) -> Unit,
+    onBack: (() -> Unit)? = null
 ) {
     var mode by remember { mutableStateOf("admin") }
     var readerAction by remember { mutableStateOf("login") }
@@ -255,6 +325,11 @@ private fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        if (onBack != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                TextButton(onClick = onBack) { Text("العودة إلى الإعدادات", color = Gold) }
+            }
+        }
         Box(
             modifier = Modifier.fillMaxWidth().background(Petrol, RoundedCornerShape(24.dp)).padding(24.dp),
             contentAlignment = Alignment.Center
@@ -405,7 +480,7 @@ private fun AdminHome(db: AppDb, onLogout: () -> Unit) {
                 "الجدول" -> ScheduleScreen(db, readers, assignments) { refresh++ }
                 "القراء" -> ReadersScreen(db, readers) { refresh++ }
                 "التقارير" -> ReportsScreen(stats)
-                else -> SettingsScreen()
+                else -> SettingsScreen(onLogout = onLogout)
             }
         }
         Box(
@@ -802,26 +877,35 @@ private fun ScheduleTableCell(
     header: Boolean = false,
     highlighted: Boolean = false
 ) {
+    val paper = Color(0xFFFAF9F5)
+    val paperHeader = Color(0xFFE9E7DF)
+    val paperDone = Color(0xFFEAF0E9)
     Box(
-        modifier = Modifier.width(width).heightIn(min = 46.dp)
-            .background(if (header) Petrol else if (highlighted) Color(0xFF1A352C) else CardDark)
-            .border(0.8.dp, Gold.copy(alpha = if (header) 0.8f else 0.28f))
-            .padding(horizontal = 5.dp, vertical = 7.dp),
+        modifier = Modifier.width(width).height(if (header) 38.dp else 34.dp)
+            .background(if (header) paperHeader else if (highlighted) paperDone else paper)
+            .border(0.7.dp, Color(0xFF77766F))
+            .padding(horizontal = 3.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = value,
-            color = if (header) Color.White else Ink,
-            fontSize = 11.sp,
+            color = Color(0xFF242521),
+            fontSize = if (header) 10.sp else 10.5.sp,
             fontWeight = if (header || highlighted) FontWeight.Bold else FontWeight.Medium,
             textAlign = TextAlign.Center,
-            lineHeight = 16.sp
+            lineHeight = 14.sp
         )
     }
 }
 
 @Composable
-private fun ScheduleScreen(db: AppDb, readers: List<ReaderRow>, assignments: List<AssignmentRow>, onChanged: () -> Unit) {
+private fun ScheduleScreen(
+    db: AppDb,
+    readers: List<ReaderRow>,
+    assignments: List<AssignmentRow>,
+    onChanged: () -> Unit,
+    canManage: Boolean = true
+) {
     var showAdd by remember { mutableStateOf(false) }
     var showAuto by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AssignmentRow?>(null) }
@@ -839,18 +923,82 @@ private fun ScheduleScreen(db: AppDb, readers: List<ReaderRow>, assignments: Lis
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        PageTitle("جدول الختمة القرآنية اليومية", "معهد القرآن الكريم في الكميت – وحدة التلاوة")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { showAdd = true }, enabled = activeReaders.size >= 2, modifier = Modifier.weight(1f)) {
-                Text("تكليف يدوي")
-            }
-            OutlinedButton(onClick = { showAuto = true }, enabled = activeReaders.size >= 2, modifier = Modifier.weight(1f)) {
-                Text("توزيع تلقائي")
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(
+                    modifier = Modifier.width(610.dp)
+                        .background(Color(0xFFF7F6F0))
+                        .border(1.2.dp, Color(0xFF55564F))
+                        .padding(6.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(Color(0xFFF1F0EA))
+                            .border(1.dp, Color(0xFF666760))
+                            .padding(7.dp)
+                            .border(0.7.dp, Color(0xFF8A8981))
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            "الختمة القرآنية اليومية (برنامج لكي لا تهجر)",
+                            color = Color(0xFF282923),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 21.sp
+                        )
+                        Text(
+                            "معهد القرآن الكريم في الكميت - وحدة التلاوة",
+                            color = Color(0xFF282923),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row {
+                        ScheduleTableCell("التاريخ", 104.dp, header = true)
+                        ScheduleTableCell("اليوم", 66.dp, header = true)
+                        ScheduleTableCell("الصفحة", 54.dp, header = true)
+                        ScheduleTableCell("القارئ الأول", 166.dp, header = true)
+                        ScheduleTableCell("الصفحة", 54.dp, header = true)
+                        ScheduleTableCell("القارئ الثاني", 166.dp, header = true)
+                    }
+                    if (visible.isEmpty()) {
+                        Text(
+                            if (assignments.isEmpty()) "لا توجد تكليفات مسجلة حالياً."
+                            else "لا توجد نتائج مطابقة للبحث.",
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                            color = Color(0xFF383932),
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        visible.forEachIndexed { index, a ->
+                            Row(
+                                modifier = Modifier.clickable(enabled = canManage) { editing = a }
+                            ) {
+                                ScheduleTableCell(formattedScheduleDate(a.date), 104.dp, highlighted = index % 2 == 0)
+                                ScheduleTableCell(arabicWeekday(a.date), 66.dp, highlighted = index % 2 == 0)
+                                ScheduleTableCell(a.pageOne.toString(), 54.dp, highlighted = a.doneOne)
+                                ScheduleTableCell(a.readerOneName + if (a.doneOne) " ✓" else "", 166.dp, highlighted = a.doneOne)
+                                ScheduleTableCell(a.pageTwo.toString(), 54.dp, highlighted = a.doneTwo)
+                                ScheduleTableCell(a.readerTwoName + if (a.doneTwo) " ✓" else "", 166.dp, highlighted = a.doneTwo)
+                            }
+                        }
+                    }
+                }
             }
         }
+
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
@@ -858,51 +1006,35 @@ private fun ScheduleScreen(db: AppDb, readers: List<ReaderRow>, assignments: Lis
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
-        if (activeReaders.size < 2) {
-            Text("أضف قارئين نشطين على الأقل لإنشاء جدول الختمة.", color = Ink, fontSize = 12.sp)
-        }
-        if (visible.isEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = CardDark),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Gold.copy(alpha = 0.45f))
-            ) {
-                Text(
-                    if (assignments.isEmpty()) "لا توجد تكليفات بعد. أضف تكليفاً يدوياً أو استخدم التوزيع التلقائي."
-                    else "لا توجد نتائج مطابقة للبحث.",
-                    modifier = Modifier.padding(18.dp),
-                    color = Ink
-                )
-            }
-        } else {
-            Column(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                Row {
-                    ScheduleTableCell("التاريخ", 94.dp, header = true)
-                    ScheduleTableCell("اليوم", 66.dp, header = true)
-                    ScheduleTableCell("الصفحة", 54.dp, header = true)
-                    ScheduleTableCell("القارئ الأول", 132.dp, header = true)
-                    ScheduleTableCell("الصفحة", 54.dp, header = true)
-                    ScheduleTableCell("القارئ الثاني", 132.dp, header = true)
+
+        if (canManage) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { showAdd = true }, enabled = activeReaders.size >= 2, modifier = Modifier.weight(1f)) {
+                    Text("تكليف يدوي")
                 }
-                visible.forEachIndexed { index, a ->
-                    Row(modifier = Modifier.clickable { editing = a }) {
-                        ScheduleTableCell(formattedScheduleDate(a.date), 94.dp, highlighted = index % 2 == 0)
-                        ScheduleTableCell(arabicWeekday(a.date), 66.dp, highlighted = index % 2 == 0)
-                        ScheduleTableCell(a.pageOne.toString(), 54.dp, highlighted = a.doneOne)
-                        ScheduleTableCell(a.readerOneName + if (a.doneOne) " ✓" else "", 132.dp, highlighted = a.doneOne)
-                        ScheduleTableCell(a.pageTwo.toString(), 54.dp, highlighted = a.doneTwo)
-                        ScheduleTableCell(a.readerTwoName + if (a.doneTwo) " ✓" else "", 132.dp, highlighted = a.doneTwo)
-                    }
+                OutlinedButton(onClick = { showAuto = true }, enabled = activeReaders.size >= 2, modifier = Modifier.weight(1f)) {
+                    Text("توزيع تلقائي")
                 }
             }
-            Text("اضغط على أي صف لتعديل تكليف ذلك اليوم.", color = MutedText, fontSize = 10.sp)
+            if (activeReaders.size < 2) {
+                Text("أضف قارئين نشطين على الأقل لإنشاء جدول الختمة.", color = Ink, fontSize = 12.sp)
+            }
+            if (visible.isNotEmpty()) {
+                Text("اضغط على أي صف لتعديل تكليف ذلك اليوم.", color = MutedText, fontSize = 10.sp)
+            }
         }
     }
 
-    if (showAdd) AddAssignmentDialog(db, activeReaders, onDismiss = { showAdd = false }, onSaved = { showAdd = false; onChanged() })
-    if (showAuto) AutoDistributionDialog(db, activeReaders, onDismiss = { showAuto = false }, onSaved = { showAuto = false; onChanged() })
-    editing?.let { assignment ->
-        AddAssignmentDialog(db, activeReaders, initial = assignment, onDismiss = { editing = null }, onSaved = { editing = null; onChanged() })
+    if (canManage && showAdd) {
+        AddAssignmentDialog(db, activeReaders, onDismiss = { showAdd = false }, onSaved = { showAdd = false; onChanged() })
+    }
+    if (canManage && showAuto) {
+        AutoDistributionDialog(db, activeReaders, onDismiss = { showAuto = false }, onSaved = { showAuto = false; onChanged() })
+    }
+    if (canManage) {
+        editing?.let { assignment ->
+            AddAssignmentDialog(db, activeReaders, initial = assignment, onDismiss = { editing = null }, onSaved = { editing = null; onChanged() })
+        }
     }
 }
 
@@ -1028,17 +1160,39 @@ private fun ReportsScreen(stats: AppStats) {
 }
 
 @Composable
-private fun SettingsScreen() {
+private fun SettingsScreen(
+    onLogin: (() -> Unit)? = null,
+    onLogout: (() -> Unit)? = null
+) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         PageTitle("الإعدادات", "إعدادات المعهد والحماية")
-        Card(colors = CardDefaults.cardColors(containerColor = CardDark), modifier = Modifier.fillMaxWidth()) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = CardDark),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(Modifier.padding(16.dp)) {
-                Text("معهد القرآن الكريم في الكميت", color = Petrol, fontWeight = FontWeight.Bold)
+                Text("معهد القرآن الكريم في الكميت", color = Gold, fontWeight = FontWeight.Bold)
                 Text("وحدة التلاوة – متابعة الختمة القرآنية اليومية", color = Ink)
                 Spacer(Modifier.height(12.dp))
-                Text("حالة البيانات: محلية وتعمل دون إنترنت", color = Petrol)
-                Text("المزامنة السحابية: غير مفعّلة بعد", color = Color(0xFF8B5A12))
-                Text("لتفعيل دخول القارئ من هاتف مستقل ومزامنة البيانات، يلزم ربط مشروع Firebase الرسمي للمعهد.", color = Ink.copy(alpha = 0.75f), fontSize = 12.sp)
+                Text("حالة البيانات: محلية وتعمل دون إنترنت", color = Gold)
+                Text("المزامنة السحابية: غير مفعّلة بعد", color = Color(0xFFE0B45C))
+                Text(
+                    "لتفعيل دخول القارئ من هاتف مستقل ومزامنة البيانات، يلزم ربط مشروع Firebase الرسمي للمعهد.",
+                    color = Ink.copy(alpha = 0.75f),
+                    fontSize = 12.sp
+                )
+                if (onLogin != null) {
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = onLogin, modifier = Modifier.fillMaxWidth()) {
+                        Text("تسجيل الدخول")
+                    }
+                }
+                if (onLogout != null) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
+                        Text("تسجيل الخروج")
+                    }
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
