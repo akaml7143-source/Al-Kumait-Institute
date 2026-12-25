@@ -34,7 +34,20 @@ data class AppStats(
     val activeReaders: Int
 )
 
-class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 2) {
+data class RamadanDayRow(
+    val dayNumber: Int,
+    val weekday: String,
+    val reader1Name: String,
+    val reader1Pages: String,
+    val reader2Name: String,
+    val reader2Pages: String,
+    val reader3Name: String,
+    val reader3Pages: String,
+    val reader4Name: String,
+    val reader4Pages: String
+)
+
+class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE readers(
@@ -90,6 +103,7 @@ class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 
             )""".trimIndent()
         )
         db.execSQL("INSERT INTO khatmas(title, start_page, end_page) VALUES('الختمة الأولى', 1, 604)")
+        createRamadanDaysTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -98,6 +112,62 @@ class AppDb(context: Context) : SQLiteOpenHelper(context, "la_tahjur.db", null, 
             db.execSQL("ALTER TABLE readers ADD COLUMN email TEXT NOT NULL DEFAULT ''")
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_readers_email ON readers(email) WHERE email <> ''")
         }
+        if (oldVersion < 3) createRamadanDaysTable(db)
+    }
+
+
+    private fun createRamadanDaysTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS ramadan_days(
+                day_no INTEGER PRIMARY KEY,
+                weekday TEXT NOT NULL DEFAULT '',
+                reader1_name TEXT NOT NULL DEFAULT '',
+                reader1_pages TEXT NOT NULL DEFAULT '',
+                reader2_name TEXT NOT NULL DEFAULT '',
+                reader2_pages TEXT NOT NULL DEFAULT '',
+                reader3_name TEXT NOT NULL DEFAULT '',
+                reader3_pages TEXT NOT NULL DEFAULT '',
+                reader4_name TEXT NOT NULL DEFAULT '',
+                reader4_pages TEXT NOT NULL DEFAULT ''
+            )""".trimIndent()
+        )
+        for (day in 1..29) {
+            val values = ContentValues().apply { put("day_no", day) }
+            db.insertWithOnConflict("ramadan_days", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+        }
+    }
+
+    fun getRamadanDays(): List<RamadanDayRow> {
+        val result = mutableListOf<RamadanDayRow>()
+        readableDatabase.rawQuery(
+            "SELECT day_no,weekday,reader1_name,reader1_pages,reader2_name,reader2_pages,reader3_name,reader3_pages,reader4_name,reader4_pages FROM ramadan_days ORDER BY day_no",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                result += RamadanDayRow(
+                    c.getInt(0), c.getString(1),
+                    c.getString(2), c.getString(3),
+                    c.getString(4), c.getString(5),
+                    c.getString(6), c.getString(7),
+                    c.getString(8), c.getString(9)
+                )
+            }
+        }
+        return result
+    }
+
+    fun updateRamadanField(dayNumber: Int, field: String, value: String) {
+        require(dayNumber in 1..29) { "رقم اليوم يجب أن يكون بين ١ و٢٩" }
+        val allowedFields = setOf(
+            "weekday",
+            "reader1_name", "reader1_pages",
+            "reader2_name", "reader2_pages",
+            "reader3_name", "reader3_pages",
+            "reader4_name", "reader4_pages"
+        )
+        require(field in allowedFields) { "حقل غير صالح" }
+        val values = ContentValues().apply { put(field, value.take(120)) }
+        writableDatabase.update("ramadan_days", values, "day_no=?", arrayOf(dayNumber.toString()))
     }
 
     private fun hashPin(pin: String): String {
