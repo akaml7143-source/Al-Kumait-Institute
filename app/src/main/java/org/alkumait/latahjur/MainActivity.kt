@@ -477,7 +477,7 @@ private fun AdminHome(db: AppDb, onLogout: () -> Unit) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 "الرئيسية" -> DashboardScreen(stats, assignments.size, onOpenSchedule = { tab = "الجدول" }, onOpenReaders = { tab = "القراء" }, onOpenReports = { tab = "التقارير" })
-                "الجدول" -> ScheduleScreen(db, readers, assignments) { refresh++ }
+                "الجدول" -> ScheduleScreen(db, readers, assignments, onChanged = { refresh++ })
                 "القراء" -> ReadersScreen(db, readers) { refresh++ }
                 "التقارير" -> ReportsScreen(stats)
                 else -> SettingsScreen(onLogout = onLogout)
@@ -932,7 +932,7 @@ private fun ScheduleScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Column(
-                    modifier = Modifier.width(610.dp)
+                    modifier = Modifier.width(622.dp)
                         .background(Color(0xFFF7F6F0))
                         .border(1.2.dp, Color(0xFF55564F))
                         .padding(6.dp)
