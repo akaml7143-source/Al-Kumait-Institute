@@ -233,7 +233,7 @@ private fun GuestHome(
 private fun WelcomeScreen(onEnter: () -> Unit) {
     var trackWidthPx by remember { mutableIntStateOf(0) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
-    val thumbWidthPx = with(LocalDensity.current) { 44.dp.toPx() }
+    val thumbWidthPx = with(LocalDensity.current) { 36.dp.toPx() }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
@@ -250,31 +250,27 @@ private fun WelcomeScreen(onEnter: () -> Unit) {
             )
         )
         Column(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = 22.dp).padding(bottom = 88.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("معهد القرآن الكريم في الكميت", color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(5.dp))
-            Text("معهد القرآن الكريم في الكميت", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("وحدة التلاوة · برنامج الختمة القرآنية", color = Color.White.copy(alpha = 0.86f), fontSize = 12.sp)
-            Spacer(Modifier.height(22.dp))
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(50.dp)
+                    modifier = Modifier.fillMaxWidth(0.78f).height(42.dp)
                         .clip(RoundedCornerShape(40.dp))
                         .background(Color.White.copy(alpha = 0.17f))
                         .border(1.dp, Gold.copy(alpha = 0.9f), RoundedCornerShape(40.dp))
                         .onSizeChanged { trackWidthPx = it.width },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("اسحب للدخول", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("اسحب للدخول", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Box(
                         modifier = Modifier.align(Alignment.CenterStart)
                             .offset {
                                 val maxOffset = (trackWidthPx - thumbWidthPx).coerceAtLeast(0f)
                                 IntOffset(x = (dragProgress * maxOffset).roundToInt(), y = 0)
                             }
-                            .size(44.dp)
+                            .size(36.dp)
                             .clip(RoundedCornerShape(50))
                             .background(Gold)
                             .pointerInput(trackWidthPx) {
@@ -292,7 +288,7 @@ private fun WelcomeScreen(onEnter: () -> Unit) {
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("➜", color = Petrol, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        Text("➜", color = Petrol, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -620,26 +616,46 @@ private fun toWesternNumerals(value: String): String {
 @Composable
 private fun RamadanTableHeaderCell(title: String, width: androidx.compose.ui.unit.Dp) {
     Box(
-        Modifier.width(width).height(42.dp)
+        Modifier.width(width).height(34.dp)
             .background(Color(0xFFE9E7DF))
-            .border(0.8.dp, Color(0xFF77766F))
-            .padding(3.dp),
+            .border(0.7.dp, Color(0xFF77766F))
+            .padding(horizontal = 1.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(title, color = Color(0xFF252720), fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text(
+            title,
+            color = Color(0xFF252720),
+            fontSize = 7.5.sp,
+            lineHeight = 8.5.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
     }
 }
 
 @Composable
-private fun RamadanFixedCell(value: String, width: androidx.compose.ui.unit.Dp, green: Boolean = false) {
+private fun RamadanFixedCell(
+    value: String,
+    width: androidx.compose.ui.unit.Dp,
+    green: Boolean = false
+) {
     Box(
-        Modifier.width(width).height(104.dp)
+        Modifier.width(width).height(70.dp)
             .background(if (green) Color(0xFFB8D99A) else Color(0xFFFAF9F5))
-            .border(0.8.dp, Color(0xFF77766F))
-            .padding(3.dp),
+            .border(0.7.dp, Color(0xFF77766F))
+            .padding(2.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(value, color = Color(0xFF252720), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text(
+            value,
+            color = Color(0xFF252720),
+            fontSize = 9.sp,
+            lineHeight = 10.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
     }
 }
 
@@ -653,10 +669,10 @@ private fun RamadanEntryField(
 ) {
     var text by remember(value) { mutableStateOf(value) }
     Box(
-        Modifier.fillMaxWidth().height(42.dp)
-            .background(Color.White, RoundedCornerShape(4.dp))
-            .border(0.8.dp, Color(0xFF88877F), RoundedCornerShape(4.dp))
-            .padding(horizontal = 5.dp, vertical = 5.dp),
+        Modifier.fillMaxWidth().height(30.dp)
+            .background(Color.White, RoundedCornerShape(3.dp))
+            .border(0.6.dp, Color(0xFF88877F), RoundedCornerShape(3.dp))
+            .padding(horizontal = 2.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         if (enabled) {
@@ -664,20 +680,37 @@ private fun RamadanEntryField(
                 value = text,
                 onValueChange = { raw ->
                     val normalized = if (numbers) {
-                        toArabicNumerals(raw.filter { it.isDigit() || it == '،' || it == ',' || it == ' ' || it == '-' })
+                        toArabicNumerals(raw.filter {
+                            it.isDigit() || it == '،' || it == ',' || it == ' ' || it == '-'
+                        })
                     } else toArabicNumerals(raw)
                     text = normalized
                     onValueChange(normalized)
                 },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = true,
-                singleLine = true,
-                textStyle = TextStyle(color = Color(0xFF242521), fontSize = 11.sp, textAlign = TextAlign.Center),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                singleLine = numbers,
+                maxLines = if (numbers) 1 else 2,
+                textStyle = TextStyle(
+                    color = Color(0xFF242521),
+                    fontSize = if (numbers) 8.sp else 7.5.sp,
+                    lineHeight = 8.5.sp,
+                    textAlign = TextAlign.Center
+                ),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (numbers) KeyboardType.Number else KeyboardType.Text
+                ),
                 decorationBox = { innerTextField ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         if (text.isBlank()) {
-                            Text(hint, color = Color(0xFF96958D), fontSize = 10.sp, textAlign = TextAlign.Center)
+                            Text(
+                                hint,
+                                color = Color(0xFF96958D),
+                                fontSize = 7.sp,
+                                lineHeight = 8.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
                         }
                         innerTextField()
                     }
@@ -687,9 +720,10 @@ private fun RamadanEntryField(
             Text(
                 text = text.ifBlank { hint },
                 color = if (text.isBlank()) Color(0xFF96958D) else Color(0xFF242521),
-                fontSize = 11.sp,
+                fontSize = 7.5.sp,
+                lineHeight = 8.5.sp,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -699,10 +733,6 @@ private fun RamadanEntryField(
 @Composable
 private fun RamadanKhatmaScreen(db: AppDb, canManage: Boolean) {
     val rows = remember { db.getRamadanDays() }
-    val serialWidth = 42.dp
-    val weekdayWidth = 86.dp
-    val dateWidth = 92.dp
-    val readerWidth = 174.dp
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -713,76 +743,129 @@ private fun RamadanKhatmaScreen(db: AppDb, canManage: Boolean) {
             shape = RoundedCornerShape(16.dp)
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 10.dp),
+                Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Text("الختمة القرآنية المركزية", color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text("التابعة لمعهد القرآن الكريم في الكميت،", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                Text("ختمة شهر رمضان المبارك", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("الختمة القرآنية المركزية", color = Gold, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("التابعة لمعهد القرآن الكريم في الكميت،", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Text("ختمة شهر رمضان المبارك", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             }
         }
-        Text(
-            if (canManage) "اضغط داخل أي مستطيل واكتب الاسم أو أرقام الصفحات؛ تُحفظ التعديلات تلقائياً."
-            else "جدول الختمة الرمضانية المركزية",
-            color = Ink,
-            fontSize = 11.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        if (canManage) {
+            Text(
+                "تُحفظ الأسماء وأرقام الصفحات تلقائياً.",
+                color = Ink,
+                fontSize = 9.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val tableWidth = maxWidth
+            val serialWidth = tableWidth * 0.075f
+            val weekdayWidth = tableWidth * 0.12f
+            val dateWidth = tableWidth * 0.13f
+            val readerWidth = tableWidth * 0.16875f
+
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Column(
-                    Modifier.width(serialWidth + weekdayWidth + dateWidth + readerWidth * 4)
+                    Modifier.fillMaxWidth()
                         .background(Color(0xFFF7F6F0))
-                        .border(1.2.dp, Color(0xFF55564F))
-                        .padding(2.dp)
+                        .border(1.dp, Color(0xFF55564F))
                 ) {
-                    Row {
+                    Row(Modifier.fillMaxWidth()) {
                         RamadanTableHeaderCell("م", serialWidth)
                         RamadanTableHeaderCell("اليوم", weekdayWidth)
-                        RamadanTableHeaderCell("التاريخ", dateWidth)
-                        RamadanTableHeaderCell("القارئ الأول", readerWidth)
-                        RamadanTableHeaderCell("القارئ الثاني", readerWidth)
-                        RamadanTableHeaderCell("القارئ الثالث", readerWidth)
-                        RamadanTableHeaderCell("القارئ الرابع", readerWidth)
+                        RamadanTableHeaderCell("رمضان", dateWidth)
+                        RamadanTableHeaderCell("القارئ\nالأول", readerWidth)
+                        RamadanTableHeaderCell("القارئ\nالثاني", readerWidth)
+                        RamadanTableHeaderCell("القارئ\nالثالث", readerWidth)
+                        RamadanTableHeaderCell("القارئ\nالرابع", readerWidth)
                     }
                     rows.forEach { row ->
-                        Row {
+                        Row(Modifier.fillMaxWidth()) {
                             RamadanFixedCell(toArabicNumerals(row.dayNumber.toString()), serialWidth, green = true)
-                            Box(Modifier.width(weekdayWidth).height(104.dp).background(Color(0xFFFAF9F5)).border(0.8.dp, Color(0xFF77766F)).padding(3.dp), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.width(weekdayWidth).height(70.dp)
+                                    .background(Color(0xFFFAF9F5))
+                                    .border(0.7.dp, Color(0xFF77766F))
+                                    .padding(2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 RamadanEntryField(
                                     value = row.weekday,
-                                    hint = "اسم اليوم",
+                                    hint = "اليوم",
                                     enabled = canManage,
-                                    numbers = false,
-                                    onValueChange = { db.updateRamadanField(row.dayNumber, "weekday", it) }
-                                )
+                                    numbers = false
+                                ) { db.updateRamadanField(row.dayNumber, "weekday", it) }
                             }
-                            RamadanFixedCell(toArabicNumerals(row.dayNumber.toString()) + " رمضان", dateWidth)
-                            Column(Modifier.width(readerWidth).height(104.dp).border(0.8.dp, Color(0xFF77766F)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                RamadanEntryField(row.reader1Name, "اسم القارئ", canManage, false) { db.updateRamadanField(row.dayNumber, "reader1_name", it) }
-                                RamadanEntryField(row.reader1Pages, "أرقام الصفحات", canManage, true) { db.updateRamadanField(row.dayNumber, "reader1_pages", it) }
+                            RamadanFixedCell(toArabicNumerals(row.dayNumber.toString()), dateWidth)
+                            Column(
+                                Modifier.width(readerWidth).height(70.dp)
+                                    .border(0.7.dp, Color(0xFF77766F))
+                                    .padding(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                RamadanEntryField(row.reader1Name, "الاسم", canManage, false) {
+                                    db.updateRamadanField(row.dayNumber, "reader1_name", it)
+                                }
+                                RamadanEntryField(row.reader1Pages, "الصفحات", canManage, true) {
+                                    db.updateRamadanField(row.dayNumber, "reader1_pages", it)
+                                }
                             }
-                            Column(Modifier.width(readerWidth).height(104.dp).border(0.8.dp, Color(0xFF77766F)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                RamadanEntryField(row.reader2Name, "اسم القارئ", canManage, false) { db.updateRamadanField(row.dayNumber, "reader2_name", it) }
-                                RamadanEntryField(row.reader2Pages, "أرقام الصفحات", canManage, true) { db.updateRamadanField(row.dayNumber, "reader2_pages", it) }
+                            Column(
+                                Modifier.width(readerWidth).height(70.dp)
+                                    .border(0.7.dp, Color(0xFF77766F))
+                                    .padding(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                RamadanEntryField(row.reader2Name, "الاسم", canManage, false) {
+                                    db.updateRamadanField(row.dayNumber, "reader2_name", it)
+                                }
+                                RamadanEntryField(row.reader2Pages, "الصفحات", canManage, true) {
+                                    db.updateRamadanField(row.dayNumber, "reader2_pages", it)
+                                }
                             }
-                            Column(Modifier.width(readerWidth).height(104.dp).border(0.8.dp, Color(0xFF77766F)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                RamadanEntryField(row.reader3Name, "اسم القارئ", canManage, false) { db.updateRamadanField(row.dayNumber, "reader3_name", it) }
-                                RamadanEntryField(row.reader3Pages, "أرقام الصفحات", canManage, true) { db.updateRamadanField(row.dayNumber, "reader3_pages", it) }
+                            Column(
+                                Modifier.width(readerWidth).height(70.dp)
+                                    .border(0.7.dp, Color(0xFF77766F))
+                                    .padding(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                RamadanEntryField(row.reader3Name, "الاسم", canManage, false) {
+                                    db.updateRamadanField(row.dayNumber, "reader3_name", it)
+                                }
+                                RamadanEntryField(row.reader3Pages, "الصفحات", canManage, true) {
+                                    db.updateRamadanField(row.dayNumber, "reader3_pages", it)
+                                }
                             }
-                            Column(Modifier.width(readerWidth).height(104.dp).border(0.8.dp, Color(0xFF77766F)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                RamadanEntryField(row.reader4Name, "اسم القارئ", canManage, false) { db.updateRamadanField(row.dayNumber, "reader4_name", it) }
-                                RamadanEntryField(row.reader4Pages, "أرقام الصفحات", canManage, true) { db.updateRamadanField(row.dayNumber, "reader4_pages", it) }
+                            Column(
+                                Modifier.width(readerWidth).height(70.dp)
+                                    .border(0.7.dp, Color(0xFF77766F))
+                                    .padding(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                RamadanEntryField(row.reader4Name, "الاسم", canManage, false) {
+                                    db.updateRamadanField(row.dayNumber, "reader4_name", it)
+                                }
+                                RamadanEntryField(row.reader4Pages, "الصفحات", canManage, true) {
+                                    db.updateRamadanField(row.dayNumber, "reader4_pages", it)
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        Text("اسحب الجدول أفقياً لعرض جميع أعمدة القرّاء.", color = MutedText, fontSize = 10.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        Text("الساعة...... حضوركم يشرفنا 🤍", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), textAlign = TextAlign.Center)
+        Text(
+            "الساعة...... حضوركم يشرفنا 🤍",
+            color = Gold,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -1049,6 +1132,21 @@ private fun ScheduleScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = {
+                val fileName = "Schedule_${selectedYear}_${(selectedMonth + 1).toString().padStart(2, '0')}.pdf"
+                reportLauncher.launch(fileName)
+            }) {
+                Text("تصدير PDF", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (reportMessage.isNotBlank()) {
+            Text(reportMessage, color = Gold, fontSize = 10.sp)
+        }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             BoxWithConstraints(
                 modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
@@ -1118,22 +1216,24 @@ private fun ScheduleScreen(
                         }
 
                         Row(
-                            modifier = Modifier.fillMaxWidth().height(30.dp * tableZoom),
+                            modifier = Modifier.fillMaxWidth().height(28.dp * tableZoom),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(onClick = { changeMonth(-1) }) {
-                                Text("›", color = Color(0xFF35362F), fontSize = 20.sp * tableZoom, fontWeight = FontWeight.Bold)
+                            TextButton(onClick = { changeMonth(-1) }, modifier = Modifier.weight(1f)) {
+                                Text("السابق", color = Color(0xFF35362F), fontSize = 9.sp * tableZoom, fontWeight = FontWeight.Bold)
                             }
                             Text(
                                 monthTitle,
+                                modifier = Modifier.weight(1.6f),
                                 color = Color(0xFF282923),
-                                fontSize = (if (compact) 10.sp else 12.sp) * tableZoom,
+                                fontSize = 9.sp * tableZoom,
                                 fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+                                maxLines = 1
                             )
-                            TextButton(onClick = { changeMonth(1) }) {
-                                Text("‹", color = Color(0xFF35362F), fontSize = 20.sp * tableZoom, fontWeight = FontWeight.Bold)
+                            TextButton(onClick = { changeMonth(1) }, modifier = Modifier.weight(1f)) {
+                                Text("التالي", color = Color(0xFF35362F), fontSize = 9.sp * tableZoom, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -1197,26 +1297,6 @@ private fun ScheduleScreen(
                 }
             }
         }
-
-        OutlinedButton(
-            onClick = {
-                val fileName = "Schedule_${selectedYear}_${(selectedMonth + 1).toString().padStart(2, '0')}.pdf"
-                reportLauncher.launch(fileName)
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("تقرير الجدول PDF")
-        }
-        if (reportMessage.isNotBlank()) {
-            Text(reportMessage, color = Gold, fontSize = 11.sp)
-        }
-        Text(
-            "كبّر أو صغّر الجدول بإصبعين.",
-            modifier = Modifier.fillMaxWidth(),
-            color = MutedText,
-            fontSize = 10.sp,
-            textAlign = TextAlign.Center
-        )
 
         if (canManage) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
