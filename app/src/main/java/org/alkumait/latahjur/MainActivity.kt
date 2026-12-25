@@ -25,6 +25,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -85,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 
 private val Petrol = Color(0xFF287565)
@@ -875,28 +878,41 @@ private fun ScheduleTableCell(
     value: String,
     width: androidx.compose.ui.unit.Dp,
     header: Boolean = false,
-    highlighted: Boolean = false
+    highlighted: Boolean = false,
+    compact: Boolean = false
 ) {
     val paper = Color(0xFFFAF9F5)
     val paperHeader = Color(0xFFE9E7DF)
     val paperDone = Color(0xFFEAF0E9)
     Box(
-        modifier = Modifier.width(width).height(if (header) 38.dp else 34.dp)
+        modifier = Modifier.width(width).height(if (header) 29.dp else 25.dp)
             .background(if (header) paperHeader else if (highlighted) paperDone else paper)
             .border(0.7.dp, Color(0xFF77766F))
-            .padding(horizontal = 3.dp, vertical = 3.dp),
+            .padding(horizontal = 1.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = value,
             color = Color(0xFF242521),
-            fontSize = if (header) 10.sp else 10.5.sp,
+            fontSize = when {
+                header && compact -> 7.sp
+                header -> 9.sp
+                compact -> 7.5.sp
+                else -> 9.sp
+            },
             fontWeight = if (header || highlighted) FontWeight.Bold else FontWeight.Medium,
             textAlign = TextAlign.Center,
-            lineHeight = 14.sp
+            lineHeight = if (compact) 8.sp else 10.sp,
+            maxLines = if (header) 2 else 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
+
+private data class MonthScheduleRow(
+    val date: String,
+    val assignment: AssignmentRow?
+)
 
 @Composable
 private fun ScheduleScreen(
@@ -910,88 +926,185 @@ private fun ScheduleScreen(
     var showAuto by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AssignmentRow?>(null) }
     var search by remember { mutableStateOf("") }
+
+    // The displayed month starts from the device's current local calendar.
+    val deviceCalendar = remember { Calendar.getInstance() }
+    var selectedYear by remember { mutableIntStateOf(deviceCalendar.get(Calendar.YEAR)) }
+    var selectedMonth by remember { mutableIntStateOf(deviceCalendar.get(Calendar.MONTH)) }
+
     val activeReaders = readers.filter { it.active }
-    val visible = assignments.filter {
+    val monthDates = remember(selectedYear, selectedMonth) {
+        val calendar = Calendar.getInstance()
+        calendar.set(Calendar.YEAR, selectedYear)
+        calendar.set(Calendar.MONTH, selectedMonth)
+        calendar.set(Calendar.DAY_OF_MONTH, 1)
+        val lastDay = calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+        (1..lastDay).map { day ->
+            calendar.set(Calendar.DAY_OF_MONTH, day)
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(calendar.time)
+        }
+    }
+    val monthTitle = remember(selectedYear, selectedMonth) {
+        val calendar = Calendar.getInstance()
+        calendar.set(Calendar.YEAR, selectedYear)
+        calendar.set(Calendar.MONTH, selectedMonth)
+        calendar.set(Calendar.DAY_OF_MONTH, 1)
+        SimpleDateFormat("MMMM yyyy", Locale("ar")).format(calendar.time)
+    }
+    val assignmentsByDate = remember(assignments, monthDates) {
+        assignments.filter { it.date in monthDates }.groupBy { it.date }
+    }
+    val monthRows = remember(monthDates, assignmentsByDate) {
+        monthDates.flatMap { date ->
+            val dayAssignments = assignmentsByDate[date]
+            if (dayAssignments.isNullOrEmpty()) {
+                listOf(MonthScheduleRow(date, null))
+            } else {
+                dayAssignments.map { MonthScheduleRow(date, it) }
+            }
+        }
+    }
+    val visible = monthRows.filter { row ->
+        val a = row.assignment
         search.isBlank() ||
-            it.date.contains(search, ignoreCase = true) ||
-            formattedScheduleDate(it.date).contains(search) ||
-            arabicWeekday(it.date).contains(search, ignoreCase = true) ||
-            it.pageOne.toString().contains(search) ||
-            it.pageTwo.toString().contains(search) ||
-            it.readerOneName.contains(search, ignoreCase = true) ||
-            it.readerTwoName.contains(search, ignoreCase = true)
+            row.date.contains(search, ignoreCase = true) ||
+            formattedScheduleDate(row.date).contains(search) ||
+            arabicWeekday(row.date).contains(search, ignoreCase = true) ||
+            (a != null && (
+                a.pageOne.toString().contains(search) ||
+                a.pageTwo.toString().contains(search) ||
+                a.readerOneName.contains(search, ignoreCase = true) ||
+                a.readerTwoName.contains(search, ignoreCase = true)
+            ))
+    }
+
+    fun changeMonth(delta: Int) {
+        val calendar = Calendar.getInstance()
+        calendar.set(Calendar.YEAR, selectedYear)
+        calendar.set(Calendar.MONTH, selectedMonth)
+        calendar.set(Calendar.DAY_OF_MONTH, 1)
+        calendar.add(Calendar.MONTH, delta)
+        selectedYear = calendar.get(Calendar.YEAR)
+        selectedMonth = calendar.get(Calendar.MONTH)
+        search = ""
     }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Column(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val tableWidth = maxWidth
+                val compact = tableWidth < 420.dp
+                // Keep the same six-column order while proportionally fitting the device width.
+                val dateWidth = tableWidth * 0.17f
+                val weekdayWidth = tableWidth * 0.12f
+                val pageWidth = tableWidth * 0.09f
+                val readerWidth = tableWidth * 0.265f
+
                 Column(
-                    modifier = Modifier.width(622.dp)
+                    modifier = Modifier.fillMaxWidth()
                         .background(Color(0xFFF7F6F0))
                         .border(1.2.dp, Color(0xFF55564F))
-                        .padding(6.dp)
+                        .padding(5.dp)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth()
                             .background(Color(0xFFF1F0EA))
                             .border(1.dp, Color(0xFF666760))
-                            .padding(7.dp)
+                            .padding(6.dp)
                             .border(0.7.dp, Color(0xFF8A8981))
-                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                            .padding(horizontal = 5.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             "الختمة القرآنية اليومية (برنامج لكي لا تهجر)",
                             color = Color(0xFF282923),
-                            fontSize = 16.sp,
+                            fontSize = if (compact) 13.sp else 16.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
-                            lineHeight = 21.sp
+                            lineHeight = 19.sp
                         )
                         Text(
                             "معهد القرآن الكريم في الكميت - وحدة التلاوة",
                             color = Color(0xFF282923),
-                            fontSize = 14.sp,
+                            fontSize = if (compact) 11.sp else 14.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Row {
-                        ScheduleTableCell("التاريخ", 104.dp, header = true)
-                        ScheduleTableCell("اليوم", 66.dp, header = true)
-                        ScheduleTableCell("الصفحة", 54.dp, header = true)
-                        ScheduleTableCell("القارئ الأول", 166.dp, header = true)
-                        ScheduleTableCell("الصفحة", 54.dp, header = true)
-                        ScheduleTableCell("القارئ الثاني", 166.dp, header = true)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(30.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { changeMonth(1) }) {
+                            Text("‹", color = Color(0xFF35362F), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            monthTitle,
+                            color = Color(0xFF282923),
+                            fontSize = if (compact) 10.sp else 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        TextButton(onClick = { changeMonth(-1) }) {
+                            Text("›", color = Color(0xFF35362F), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
+
+                    Row(Modifier.fillMaxWidth()) {
+                        ScheduleTableCell("التاريخ", dateWidth, header = true, compact = compact)
+                        ScheduleTableCell("اليوم", weekdayWidth, header = true, compact = compact)
+                        ScheduleTableCell("الصفحة", pageWidth, header = true, compact = compact)
+                        ScheduleTableCell("القارئ الأول", readerWidth, header = true, compact = compact)
+                        ScheduleTableCell("الصفحة", pageWidth, header = true, compact = compact)
+                        ScheduleTableCell("القارئ الثاني", readerWidth, header = true, compact = compact)
+                    }
+
                     if (visible.isEmpty()) {
                         Text(
-                            if (assignments.isEmpty()) "لا توجد تكليفات مسجلة حالياً."
-                            else "لا توجد نتائج مطابقة للبحث.",
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                            "لا توجد نتائج مطابقة للبحث في هذا الشهر.",
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
                             color = Color(0xFF383932),
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             textAlign = TextAlign.Center
                         )
                     } else {
-                        visible.forEachIndexed { index, a ->
+                        visible.forEachIndexed { index, row ->
+                            val a = row.assignment
                             Row(
-                                modifier = Modifier.clickable(enabled = canManage) { editing = a }
+                                modifier = Modifier.clickable(enabled = canManage && a != null) {
+                                    if (a != null) editing = a
+                                }
                             ) {
-                                ScheduleTableCell(formattedScheduleDate(a.date), 104.dp, highlighted = index % 2 == 0)
-                                ScheduleTableCell(arabicWeekday(a.date), 66.dp, highlighted = index % 2 == 0)
-                                ScheduleTableCell(a.pageOne.toString(), 54.dp, highlighted = a.doneOne)
-                                ScheduleTableCell(a.readerOneName + if (a.doneOne) " ✓" else "", 166.dp, highlighted = a.doneOne)
-                                ScheduleTableCell(a.pageTwo.toString(), 54.dp, highlighted = a.doneTwo)
-                                ScheduleTableCell(a.readerTwoName + if (a.doneTwo) " ✓" else "", 166.dp, highlighted = a.doneTwo)
+                                ScheduleTableCell(
+                                    formattedScheduleDate(row.date), dateWidth,
+                                    highlighted = index % 2 == 0, compact = compact
+                                )
+                                ScheduleTableCell(
+                                    arabicWeekday(row.date), weekdayWidth,
+                                    highlighted = index % 2 == 0, compact = compact
+                                )
+                                ScheduleTableCell(
+                                    a?.pageOne?.toString() ?: "", pageWidth,
+                                    highlighted = a?.doneOne == true, compact = compact
+                                )
+                                ScheduleTableCell(
+                                    a?.let { it.readerOneName + if (it.doneOne) " ✓" else "" } ?: "",
+                                    readerWidth, highlighted = a?.doneOne == true, compact = compact
+                                )
+                                ScheduleTableCell(
+                                    a?.pageTwo?.toString() ?: "", pageWidth,
+                                    highlighted = a?.doneTwo == true, compact = compact
+                                )
+                                ScheduleTableCell(
+                                    a?.let { it.readerTwoName + if (it.doneTwo) " ✓" else "" } ?: "",
+                                    readerWidth, highlighted = a?.doneTwo == true, compact = compact
+                                )
                             }
                         }
                     }
@@ -1019,8 +1132,8 @@ private fun ScheduleScreen(
             if (activeReaders.size < 2) {
                 Text("أضف قارئين نشطين على الأقل لإنشاء جدول الختمة.", color = Ink, fontSize = 12.sp)
             }
-            if (visible.isNotEmpty()) {
-                Text("اضغط على أي صف لتعديل تكليف ذلك اليوم.", color = MutedText, fontSize = 10.sp)
+            if (visible.any { it.assignment != null }) {
+                Text("اضغط على أي صف يحتوي تكليفاً لتعديل ذلك اليوم.", color = MutedText, fontSize = 10.sp)
             }
         }
     }
