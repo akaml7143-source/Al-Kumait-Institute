@@ -1,10 +1,12 @@
 package org.alkumait.latahjur
 
 import android.os.Bundle
+import kotlin.math.hypot
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import android.text.TextPaint
@@ -105,41 +107,27 @@ class MainActivity : ComponentActivity() {
         val database = AppDb(applicationContext)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
-                primary = Petrol,
-                onPrimary = Color.White,
-                secondary = Gold,
-                background = Cream,
-                surface = CardDark,
-                onSurface = Ink,
-                onBackground = Ink,
-                surfaceVariant = Color(0xFF1A2B26),
+                primary = Petrol, onPrimary = Color.White, secondary = Gold,
+                background = Cream, surface = CardDark, onSurface = Ink,
+                onBackground = Ink, surfaceVariant = Color(0xFF1A2B26),
                 onSurfaceVariant = MutedText
-            )) {
-                LaTahjurApp(database, onFinalExit = { finishAffinity() })
-            }
+            )) { LaTahjurApp(database) }
         }
     }
 }
 
 @Composable
-private fun LaTahjurApp(db: AppDb, onFinalExit: () -> Unit) {
+private fun LaTahjurApp(db: AppDb) {
     var role by remember { mutableStateOf("none") }
     var readerId by remember { mutableStateOf(0L) }
     var readerName by remember { mutableStateOf("") }
     var showWelcome by remember { mutableStateOf(true) }
 
-    val finalExit: () -> Unit = {
-        role = "none"
-        readerId = 0L
-        readerName = ""
-        showWelcome = true
-        onFinalExit()
-    }
     val logout: () -> Unit = {
         role = "none"
         readerId = 0L
         readerName = ""
-        showWelcome = false
+        showWelcome = true
     }
     val openAdmin: () -> Unit = { role = "admin"; showWelcome = false }
     val openReader: (Long, String) -> Unit = { id, name ->
@@ -149,9 +137,16 @@ private fun LaTahjurApp(db: AppDb, onFinalExit: () -> Unit) {
         showWelcome = false
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Cream) {
+    BackHandler(enabled = role != "none" || !showWelcome) {
+        role = "none"
+        readerId = 0L
+        readerName = ""
+        showWelcome = true
+    }
+
+    Surface(Modifier.fillMaxSize(), color = Cream) {
         val isWelcome = role == "none" && showWelcome
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             if (!isWelcome) {
                 Image(
                     painter = painterResource(id = R.drawable.ka2),
@@ -160,34 +155,43 @@ private fun LaTahjurApp(db: AppDb, onFinalExit: () -> Unit) {
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(
-                    modifier = Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xB806100E), Color(0xD906100E))
-                        )
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(listOf(Color(0xB806100E), Color(0xD906100E)))
                     )
                 )
             }
             when (role) {
-                "admin" -> AdminHome(db, onLogout = logout, onFinalExit = finalExit)
-                "reader" -> GuestHome(
-                    db = db,
-                    readerIdFilter = readerId,
-                    isReader = true,
-                    onAdmin = openAdmin,
-                    onReader = openReader,
-                    onLogout = logout,
-                    onFinalExit = finalExit
-                )
-                else -> if (showWelcome) {
-                    WelcomeScreen(onEnter = { showWelcome = false })
-                } else {
-                    GuestHome(
-                        db = db,
-                        onAdmin = openAdmin,
-                        onReader = openReader,
-                        onFinalExit = finalExit
-                    )
-                }
+                "admin" -> AdminHome(db, onLogout = logout)
+                "reader" -> GuestHome(db, readerIdFilter = readerId, onAdmin = openAdmin, onReader = openReader, onLogout = logout)
+                else -> if (showWelcome) WelcomeScreen(onEnter = { showWelcome = false })
+                else GuestHome(db, onAdmin = openAdmin, onReader = openReader, onLogout = logout)
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstituteBottomNavigation(selectedTab: String, onSelect: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp)
+            .clip(RoundedCornerShape(22.dp)).background(Color(0xED132D27))
+            .border(1.dp, Gold.copy(alpha = 0.58f), RoundedCornerShape(22.dp)).padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        listOf("الجدول", "الإعدادات").forEach { item ->
+            val selected = selectedTab == item
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(17.dp))
+                    .background(if (selected) Gold else Color.Transparent)
+                    .clickable { onSelect(item) }
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (item == "الجدول") "▦" else "⚙",
+                    color = if (selected) Petrol else Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(7.dp))
+                Text(item, color = if (selected) Petrol else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -197,71 +201,28 @@ private fun LaTahjurApp(db: AppDb, onFinalExit: () -> Unit) {
 private fun GuestHome(
     db: AppDb,
     readerIdFilter: Long? = null,
-    isReader: Boolean = false,
     onAdmin: () -> Unit,
     onReader: (Long, String) -> Unit,
-    onLogout: (() -> Unit)? = null,
-    onFinalExit: () -> Unit
+    onLogout: (() -> Unit)? = null
 ) {
     var tab by remember { mutableStateOf("الجدول") }
     var refresh by remember { mutableIntStateOf(0) }
     val readers = remember(refresh) { db.getReaders() }
     val assignments = remember(refresh, readerIdFilter) { db.getAssignments(readerIdFilter) }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 "الجدول" -> ScheduleScreen(
-                    db = db,
-                    readers = readers,
-                    assignments = assignments,
-                    onChanged = { refresh++ },
-                    canManage = false
+                    db = db, readers = readers, assignments = assignments,
+                    onChanged = { refresh++ }, canManage = false
                 )
                 else -> SettingsScreen(
-                    db = db,
-                    isAdmin = false,
-                    onAdminLogin = onAdmin,
-                    onReaderLogin = onReader,
-                    onLogout = onLogout,
-                    onFinalExit = onFinalExit
+                    db = db, isAdmin = false,
+                    onAdminLogin = onAdmin, onReaderLogin = onReader, onLogout = onLogout
                 )
             }
         }
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            NavigationBar(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                    .background(Color(0xB91A302A))
-                    .border(1.dp, Gold.copy(alpha = 0.48f), RoundedCornerShape(28.dp)),
-                containerColor = Color.Transparent,
-                contentColor = Color.White,
-                tonalElevation = 0.dp
-            ) {
-                listOf("الجدول", "الإعدادات").forEach { item ->
-                    NavigationBarItem(
-                        selected = tab == item,
-                        onClick = { tab = item },
-                        icon = {
-                            Text(
-                                if (item == "الجدول") "▦" else "⚙",
-                                color = if (tab == item) Gold else Color.White
-                            )
-                        },
-                        label = { Text(item, fontSize = 10.sp, color = Color.White) },
-                        colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                            selectedIconColor = Gold,
-                            selectedTextColor = Gold,
-                            indicatorColor = Color.White.copy(alpha = 0.12f),
-                            unselectedIconColor = Color.White,
-                            unselectedTextColor = Color.White
-                        )
-                    )
-                }
-            }
-        }
+        InstituteBottomNavigation(tab) { tab = it }
     }
 }
 
@@ -486,19 +447,14 @@ private fun LoginScreen(
 }
 
 @Composable
-private fun AdminHome(
-    db: AppDb,
-    onLogout: () -> Unit,
-    onFinalExit: () -> Unit
-) {
+private fun AdminHome(db: AppDb, onLogout: () -> Unit) {
     var tab by remember { mutableStateOf("الجدول") }
     var refresh by remember { mutableIntStateOf(0) }
     val readers = remember(refresh) { db.getReaders() }
     val assignments = remember(refresh) { db.getAssignments() }
-
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().background(Petrol).padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().background(Petrol).padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -506,61 +462,21 @@ private fun AdminHome(
                 Text("معهد القرآن الكريم في الكميت", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text("وحدة التلاوة", color = Color.White, fontSize = 12.sp)
             }
-            TextButton(onClick = onFinalExit) { Text("خروج نهائي", color = Color.White) }
+            TextButton(onClick = onLogout) { Text("تسجيل الخروج", color = Color.White) }
         }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 "الجدول" -> ScheduleScreen(
-                    db = db,
-                    readers = readers,
-                    assignments = assignments,
-                    onChanged = { refresh++ },
-                    canManage = true
+                    db = db, readers = readers, assignments = assignments,
+                    onChanged = { refresh++ }, canManage = true
                 )
                 else -> SettingsScreen(
-                    db = db,
-                    isAdmin = true,
-                    onAdminLogin = {},
-                    onReaderLogin = { _, _ -> },
-                    onLogout = onLogout,
-                    onFinalExit = onFinalExit
+                    db = db, isAdmin = true,
+                    onAdminLogin = {}, onReaderLogin = { _, _ -> }, onLogout = onLogout
                 )
             }
         }
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            NavigationBar(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                    .background(Color(0xB91A302A))
-                    .border(1.dp, Gold.copy(alpha = 0.48f), RoundedCornerShape(28.dp)),
-                containerColor = Color.Transparent,
-                contentColor = Color.White,
-                tonalElevation = 0.dp
-            ) {
-                listOf("الجدول", "الإعدادات").forEach { item ->
-                    NavigationBarItem(
-                        selected = tab == item,
-                        onClick = { tab = item },
-                        icon = {
-                            Text(
-                                if (item == "الجدول") "▦" else "⚙",
-                                color = if (tab == item) Gold else Color.White
-                            )
-                        },
-                        label = { Text(item, fontSize = 10.sp, color = Color.White) },
-                        colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                            selectedIconColor = Gold,
-                            selectedTextColor = Gold,
-                            indicatorColor = Color.White.copy(alpha = 0.12f),
-                            unselectedIconColor = Color.White,
-                            unselectedTextColor = Color.White
-                        )
-                    )
-                }
-            }
-        }
+        InstituteBottomNavigation(tab) { tab = it }
     }
 }
 
@@ -855,13 +771,9 @@ private fun ScheduleScreen(
     var showAdd by remember { mutableStateOf(false) }
     var showAuto by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AssignmentRow?>(null) }
-    var search by remember { mutableStateOf("") }
     var tableZoom by remember { mutableFloatStateOf(1f) }
     var reportMessage by remember { mutableStateOf("") }
     val context = LocalContext.current
-    val transformState = rememberTransformableState { zoomChange, _, _ ->
-        tableZoom = (tableZoom * zoomChange).coerceIn(0.78f, 1.75f)
-    }
     val activeReaders = readers.filter { it.active }
 
     // The displayed month starts from the device's current local calendar.
@@ -900,19 +812,7 @@ private fun ScheduleScreen(
             }
         }
     }
-    val visible = monthRows.filter { row ->
-        val a = row.assignment
-        search.isBlank() ||
-            row.date.contains(search, ignoreCase = true) ||
-            formattedScheduleDate(row.date).contains(search) ||
-            arabicWeekday(row.date).contains(search, ignoreCase = true) ||
-            (a != null && (
-                a.pageOne.toString().contains(search) ||
-                a.pageTwo.toString().contains(search) ||
-                a.readerOneName.contains(search, ignoreCase = true) ||
-                a.readerTwoName.contains(search, ignoreCase = true)
-            ))
-    }
+    val visible = monthRows
 
     fun changeMonth(delta: Int) {
         val calendar = Calendar.getInstance()
@@ -922,7 +822,6 @@ private fun ScheduleScreen(
         calendar.add(Calendar.MONTH, delta)
         selectedYear = calendar.get(Calendar.YEAR)
         selectedMonth = calendar.get(Calendar.MONTH)
-        search = ""
     }
 
     val reportLauncher = rememberLauncherForActivityResult(
@@ -949,10 +848,30 @@ private fun ScheduleScreen(
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             BoxWithConstraints(
-                modifier = Modifier.fillMaxWidth().transformable(
-                    state = transformState,
-                    canPan = { false }
-                )
+                modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val event = awaitPointerEvent()
+                            val pointers = event.changes.filter { it.pressed }
+                            if (pointers.size >= 2) {
+                                val first = pointers[0]
+                                val second = pointers[1]
+                                val prevX = first.previousPosition.x - second.previousPosition.x
+                                val prevY = first.previousPosition.y - second.previousPosition.y
+                                val nowX = first.position.x - second.position.x
+                                val nowY = first.position.y - second.position.y
+                                val prevDistance = hypot(prevX.toDouble(), prevY.toDouble()).toFloat()
+                                val nowDistance = hypot(nowX.toDouble(), nowY.toDouble()).toFloat()
+                                if (prevDistance > 1f && nowDistance > 1f) {
+                                    val factor = nowDistance / prevDistance
+                                    if (factor.isFinite()) tableZoom = (tableZoom * factor).coerceIn(0.65f, 2.0f)
+                                }
+                                event.changes.forEach { it.consume() }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
             ) {
                 val availableWidth = maxWidth
                 val tableWidth = availableWidth * tableZoom
@@ -1030,7 +949,7 @@ private fun ScheduleScreen(
 
                         if (visible.isEmpty()) {
                             Text(
-                                "لا توجد نتائج مطابقة للبحث في هذا الشهر.",
+                                "لا توجد تكليفات مسجلة في هذا الشهر.",
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
                                 color = Color(0xFF383932),
                                 fontSize = 11.sp * tableZoom,
@@ -1076,13 +995,6 @@ private fun ScheduleScreen(
             }
         }
 
-        OutlinedTextField(
-            value = search,
-            onValueChange = { search = it },
-            label = { Text("بحث بالتاريخ أو اليوم أو الصفحة أو القارئ") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
         OutlinedButton(
             onClick = {
                 val fileName = "Schedule_${selectedYear}_${(selectedMonth + 1).toString().padStart(2, '0')}.pdf"
@@ -1236,8 +1148,7 @@ private fun SettingsScreen(
     isAdmin: Boolean,
     onAdminLogin: () -> Unit,
     onReaderLogin: (Long, String) -> Unit,
-    onLogout: (() -> Unit)? = null,
-    onFinalExit: () -> Unit
+    onLogout: (() -> Unit)? = null
 ) {
     var showLogin by remember { mutableStateOf(false) }
     var showReaders by remember { mutableStateOf(false) }
@@ -1246,10 +1157,7 @@ private fun SettingsScreen(
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         PageTitle("الإعدادات", "إعدادات المعهد والحماية")
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CardDark),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Card(colors = CardDefaults.cardColors(containerColor = CardDark), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("معهد القرآن الكريم في الكميت", color = Gold, fontWeight = FontWeight.Bold)
                 Text("وحدة التلاوة – متابعة الختمة القرآنية اليومية", color = Ink)
@@ -1258,10 +1166,8 @@ private fun SettingsScreen(
                 Text("المزامنة السحابية: غير مفعّلة بعد", color = Color(0xFFE0B45C))
                 Text(
                     "البيانات محفوظة على هذا الجهاز. لا تحذف التطبيق أو تمسح بياناته إذا أردت الاحتفاظ بالسجل.",
-                    color = Ink.copy(alpha = 0.75f),
-                    fontSize = 12.sp
+                    color = Ink.copy(alpha = 0.75f), fontSize = 12.sp
                 )
-
                 if (isAdmin) {
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = { showReaders = true }, modifier = Modifier.fillMaxWidth()) {
@@ -1273,17 +1179,11 @@ private fun SettingsScreen(
                         Text("تسجيل الدخول")
                     }
                 }
-
                 if (onLogout != null) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
                         Text("تسجيل الخروج")
                     }
-                }
-
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = onFinalExit, modifier = Modifier.fillMaxWidth()) {
-                    Text("الخروج النهائي من التطبيق")
                 }
             }
         }
@@ -1295,13 +1195,10 @@ private fun SettingsScreen(
         Dialog(onDismissRequest = { showLogin = false }) {
             Surface(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp).heightIn(max = 680.dp),
-                shape = RoundedCornerShape(22.dp),
-                color = CardDark
+                shape = RoundedCornerShape(22.dp), color = CardDark
             ) {
                 LoginScreen(
-                    db = db,
-                    onAdmin = onAdminLogin,
-                    onReader = onReaderLogin,
+                    db = db, onAdmin = onAdminLogin, onReader = onReaderLogin,
                     onBack = { showLogin = false }
                 )
             }
@@ -1312,12 +1209,10 @@ private fun SettingsScreen(
         Dialog(onDismissRequest = { showReaders = false }) {
             Surface(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp).heightIn(max = 650.dp),
-                shape = RoundedCornerShape(22.dp),
-                color = CardDark
+                shape = RoundedCornerShape(22.dp), color = CardDark
             ) {
                 ReadersScreen(
-                    db = db,
-                    readers = readers,
+                    db = db, readers = readers,
                     onChanged = { readersRefresh++ },
                     onClose = { showReaders = false }
                 )
