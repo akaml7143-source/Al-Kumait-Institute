@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,28 +98,6 @@ private val Cream = Color(0xFF07110F)
 private val Ink = Color(0xFFF1EEE4)
 private val CardDark = Color(0xFF111F1B)
 private val MutedText = Color(0xFFB8C0B8)
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val database = AppDb(applicationContext)
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Petrol,
-                onPrimary = Color.White,
-                secondary = Gold,
-                background = Cream,
-                surface = CardDark,
-                onSurface = Ink,
-                onBackground = Ink,
-                surfaceVariant = Color(0xFF1A2B26),
-                onSurfaceVariant = MutedText
-            )) {
-                LaTahjurApp(database)
-            }
-        }
-    }
-}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -863,6 +843,7 @@ private fun createMonthlySchedulePdf(
     return document
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ScheduleScreen(
     db: AppDb,
