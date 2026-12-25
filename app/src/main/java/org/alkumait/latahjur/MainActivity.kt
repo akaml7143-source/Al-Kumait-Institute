@@ -86,6 +86,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -178,7 +180,7 @@ private fun InstituteBottomNavigation(selectedTab: String, onSelect: (String) ->
             .border(1.dp, Gold.copy(alpha = 0.58f), RoundedCornerShape(22.dp)).padding(5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        listOf("الجدول", "الإعدادات").forEach { item ->
+        listOf("الجدول", "ختمة رمضان", "الإعدادات").forEach { item ->
             val selected = selectedTab == item
             Row(
                 Modifier.weight(1f).clip(RoundedCornerShape(17.dp))
@@ -188,7 +190,7 @@ private fun InstituteBottomNavigation(selectedTab: String, onSelect: (String) ->
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (item == "الجدول") "▦" else "⚙",
+                Text(when (item) { "الجدول" -> "▦"; "ختمة رمضان" -> "☾"; else -> "⚙" },
                     color = if (selected) Petrol else Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(7.dp))
                 Text(item, color = if (selected) Petrol else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -216,6 +218,7 @@ private fun GuestHome(
                     db = db, readers = readers, assignments = assignments,
                     onChanged = { refresh++ }, canManage = false
                 )
+                "ختمة رمضان" -> RamadanKhatmaScreen(db = db, canManage = false)
                 else -> SettingsScreen(
                     db = db, isAdmin = false,
                     onAdminLogin = onAdmin, onReaderLogin = onReader, onLogout = onLogout
@@ -470,6 +473,7 @@ private fun AdminHome(db: AppDb, onLogout: () -> Unit) {
                     db = db, readers = readers, assignments = assignments,
                     onChanged = { refresh++ }, canManage = true
                 )
+                "ختمة رمضان" -> RamadanKhatmaScreen(db = db, canManage = true)
                 else -> SettingsScreen(
                     db = db, isAdmin = true,
                     onAdminLogin = {}, onReaderLogin = { _, _ -> }, onLogout = onLogout
@@ -584,6 +588,204 @@ private fun AddReaderDialog(db: AppDb, onDismiss: () -> Unit, onSaved: () -> Uni
     )
 }
 
+
+private fun toArabicNumerals(value: String): String {
+    return buildString(value.length) {
+        value.forEach { ch ->
+            append(
+                when (ch) {
+                    in '0'..'9' -> ('٠'.code + (ch.code - '0'.code)).toChar()
+                    in '۰'..'۹' -> ('٠'.code + (ch.code - '۰'.code)).toChar()
+                    else -> ch
+                }
+            )
+        }
+    }
+}
+
+private fun toWesternNumerals(value: String): String {
+    return buildString(value.length) {
+        value.forEach { ch ->
+            append(
+                when (ch) {
+                    in '٠'..'٩' -> ('0'.code + (ch.code - '٠'.code)).toChar()
+                    in '۰'..'۹' -> ('0'.code + (ch.code - '۰'.code)).toChar()
+                    else -> ch
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun RamadanTableHeaderCell(title: String, width: androidx.compose.ui.unit.Dp) {
+    Box(
+        Modifier.width(width).height(42.dp)
+            .background(Color(0xFFE9E7DF))
+            .border(0.8.dp, Color(0xFF77766F))
+            .padding(3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(title, color = Color(0xFF252720), fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun RamadanFixedCell(value: String, width: androidx.compose.ui.unit.Dp, green: Boolean = false) {
+    Box(
+        Modifier.width(width).height(104.dp)
+            .background(if (green) Color(0xFFB8D99A) else Color(0xFFFAF9F5))
+            .border(0.8.dp, Color(0xFF77766F))
+            .padding(3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(value, color = Color(0xFF252720), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun RamadanEntryField(
+    value: String,
+    hint: String,
+    enabled: Boolean,
+    numbers: Boolean,
+    onValueChange: (String) -> Unit
+) {
+    var text by remember(value) { mutableStateOf(value) }
+    Box(
+        Modifier.fillMaxWidth().height(42.dp)
+            .background(Color.White, RoundedCornerShape(4.dp))
+            .border(0.8.dp, Color(0xFF88877F), RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (enabled) {
+            BasicTextField(
+                value = text,
+                onValueChange = { raw ->
+                    val normalized = if (numbers) {
+                        toArabicNumerals(raw.filter { it.isDigit() || it == '،' || it == ',' || it == ' ' || it == '-' })
+                    } else toArabicNumerals(raw)
+                    text = normalized
+                    onValueChange(normalized)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = true,
+                singleLine = true,
+                textStyle = TextStyle(color = Color(0xFF242521), fontSize = 11.sp, textAlign = TextAlign.Center),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                decorationBox = { innerTextField ->
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        if (text.isBlank()) {
+                            Text(hint, color = Color(0xFF96958D), fontSize = 10.sp, textAlign = TextAlign.Center)
+                        }
+                        innerTextField()
+                    }
+                }
+            )
+        } else {
+            Text(
+                text = text.ifBlank { hint },
+                color = if (text.isBlank()) Color(0xFF96958D) else Color(0xFF242521),
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun RamadanKhatmaScreen(db: AppDb, canManage: Boolean) {
+    val rows = remember { db.getRamadanDays() }
+    val serialWidth = 42.dp
+    val weekdayWidth = 86.dp
+    val dateWidth = 92.dp
+    val readerWidth = 174.dp
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = CardDark),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("الختمة القرآنية المركزية", color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("التابعة لمعهد القرآن الكريم في الكميت،", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Text("ختمة شهر رمضان المبارك", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            }
+        }
+        Text(
+            if (canManage) "اضغط داخل أي مستطيل واكتب الاسم أو أرقام الصفحات؛ تُحفظ التعديلات تلقائياً."
+            else "جدول الختمة الرمضانية المركزية",
+            color = Ink,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                Column(
+                    Modifier.width(serialWidth + weekdayWidth + dateWidth + readerWidth * 4)
+                        .background(Color(0xFFF7F6F0))
+                        .border(1.2.dp, Color(0xFF55564F))
+                        .padding(2.dp)
+                ) {
+                    Row {
+                        RamadanTableHeaderCell("م", serialWidth)
+                        RamadanTableHeaderCell("اليوم", weekdayWidth)
+                        RamadanTableHeaderCell("التاريخ", dateWidth)
+                        RamadanTableHeaderCell("القارئ الأول", readerWidth)
+                        RamadanTableHeaderCell("القارئ الثاني", readerWidth)
+                        RamadanTableHeaderCell("القارئ الثالث", readerWidth)
+                        RamadanTableHeaderCell("القارئ الرابع", readerWidth)
+                    }
+                    rows.forEach { row ->
+                        Row {
+                            RamadanFixedCell(toArabicNumerals(row.dayNumber.toString()), serialWidth, green = true)
+                            Box(Modifier.width(weekdayWidth).height(104.dp).background(Color(0xFFFAF9F5)).border(0.8.dp, Color(0xFF77766F)).padding(3.dp), contentAlignment = Alignment.Center) {
+                                RamadanEntryField(
+                                    value = row.weekday,
+                                    hint = "اسم اليوم",
+                                    enabled = canManage,
+                                    numbers = false,
+                                    onValueChange = { db.updateRamadanField(row.dayNumber, "weekday", it) }
+                                )
+                            }
+                            RamadanFixedCell(toArabicNumerals(row.dayNumber.toString()) + " رمضان", dateWidth)
+                            Column(Modifier.width(readerWidth).height(104.dp).border(0.8.dp, Color(0xFF77766F)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                RamadanEntryField(row.reader1Name, "اسم القارئ", canManage, false) { db.updateRamadanField(row.dayNumber, "reader1_name", it) }
+                                RamadanEntryField(row.reader1Pages, "أرقام الصفحات", canManage, true) { db.updateRamadanField(row.dayNumber, "reader1_pages", it) }
+                            }
+                            Column(Modifier.width(readerWidth).height(104.dp).border(0.8.dp, Color(0xFF77766F)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                RamadanEntryField(row.reader2Name, "اسم القارئ", canManage, false) { db.updateRamadanField(row.dayNumber, "reader2_name", it) }
+                                RamadanEntryField(row.reader2Pages, "أرقام الصفحات", canManage, true) { db.updateRamadanField(row.dayNumber, "reader2_pages", it) }
+                            }
+                            Column(Modifier.width(readerWidth).height(104.dp).border(0.8.dp, Color(0xFF77766F)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                RamadanEntryField(row.reader3Name, "اسم القارئ", canManage, false) { db.updateRamadanField(row.dayNumber, "reader3_name", it) }
+                                RamadanEntryField(row.reader3Pages, "أرقام الصفحات", canManage, true) { db.updateRamadanField(row.dayNumber, "reader3_pages", it) }
+                            }
+                            Column(Modifier.width(readerWidth).height(104.dp).border(0.8.dp, Color(0xFF77766F)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                RamadanEntryField(row.reader4Name, "اسم القارئ", canManage, false) { db.updateRamadanField(row.dayNumber, "reader4_name", it) }
+                                RamadanEntryField(row.reader4Pages, "أرقام الصفحات", canManage, true) { db.updateRamadanField(row.dayNumber, "reader4_pages", it) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text("اسحب الجدول أفقياً لعرض جميع أعمدة القرّاء.", color = MutedText, fontSize = 10.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        Text("الساعة...... حضوركم يشرفنا 🤍", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), textAlign = TextAlign.Center)
+    }
+}
+
 private fun formattedScheduleDate(value: String): String {
     return try {
         val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(value)
@@ -618,7 +820,7 @@ private fun ScheduleTableCell(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = value,
+            text = toArabicNumerals(value),
             color = Color(0xFF242521),
             fontSize = (when {
                 header && compact -> 7.sp
@@ -771,6 +973,7 @@ private fun ScheduleScreen(
     var showAdd by remember { mutableStateOf(false) }
     var showAuto by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AssignmentRow?>(null) }
+    var addingDate by remember { mutableStateOf<String?>(null) }
     var tableZoom by remember { mutableFloatStateOf(1f) }
     var reportMessage by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -959,8 +1162,8 @@ private fun ScheduleScreen(
                             visible.forEachIndexed { index, row ->
                                 val a = row.assignment
                                 Row(
-                                    modifier = Modifier.clickable(enabled = canManage && a != null) {
-                                        if (a != null) editing = a
+                                    modifier = Modifier.clickable(enabled = canManage) {
+                                        if (a != null) editing = a else { addingDate = row.date; showAdd = true }
                                     }
                                 ) {
                                     ScheduleTableCell(
@@ -1034,7 +1237,7 @@ private fun ScheduleScreen(
     }
 
     if (canManage && showAdd) {
-        AddAssignmentDialog(db, activeReaders, onDismiss = { showAdd = false }, onSaved = { showAdd = false; onChanged() })
+        AddAssignmentDialog(db, activeReaders, initialDate = addingDate, onDismiss = { showAdd = false; addingDate = null }, onSaved = { showAdd = false; addingDate = null; onChanged() })
     }
     if (canManage && showAuto) {
         AutoDistributionDialog(db, activeReaders, onDismiss = { showAuto = false }, onSaved = { showAuto = false; onChanged() })
@@ -1065,8 +1268,8 @@ private fun AutoDistributionDialog(
                 Text("يوزّع التطبيق صفحتين يومياً على قارئين مختلفين، ويدوّر الأسماء لتحقيق توزيع متوازن.")
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = startDate, onValueChange = { startDate = it }, label = { Text("تاريخ البداية YYYY-MM-DD") }, singleLine = true)
-                OutlinedTextField(value = startPage, onValueChange = { startPage = it.filter(Char::isDigit).take(3) }, label = { Text("من الصفحة") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                OutlinedTextField(value = endPage, onValueChange = { endPage = it.filter(Char::isDigit).take(3) }, label = { Text("إلى الصفحة") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(value = startPage, onValueChange = { startPage = toWesternNumerals(it).filter(Char::isDigit).take(3) }, label = { Text("من الصفحة") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(value = endPage, onValueChange = { endPage = toWesternNumerals(it).filter(Char::isDigit).take(3) }, label = { Text("إلى الصفحة") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 Text("القراء النشطون: " + readers.size, color = Petrol, fontSize = 12.sp)
                 if (error.isNotBlank()) Text(error, color = Color.Red, fontSize = 12.sp)
             }
@@ -1104,10 +1307,11 @@ private fun AddAssignmentDialog(
     db: AppDb,
     readers: List<ReaderRow>,
     initial: AssignmentRow? = null,
+    initialDate: String? = null,
     onDismiss: () -> Unit,
     onSaved: () -> Unit
 ) {
-    var date by remember { mutableStateOf(initial?.date ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
+    var date by remember { mutableStateOf(initial?.date ?: initialDate ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     var pageOne by remember { mutableStateOf(initial?.pageOne?.toString() ?: "") }
     var pageTwo by remember { mutableStateOf(initial?.pageTwo?.toString() ?: "") }
     var firstId by remember { mutableStateOf(initial?.readerOneId ?: readers.firstOrNull()?.id ?: 0L) }
@@ -1119,9 +1323,9 @@ private fun AddAssignmentDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("التاريخ YYYY-MM-DD") }, singleLine = true)
-                OutlinedTextField(value = pageOne, onValueChange = { pageOne = it.filter(Char::isDigit).take(3) }, label = { Text("رقم الصفحة الأولى") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(value = pageOne, onValueChange = { pageOne = toWesternNumerals(it).filter(Char::isDigit).take(3) }, label = { Text("رقم الصفحة الأولى") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 ReaderSelector("القارئ الأول", readers, firstId) { firstId = it }
-                OutlinedTextField(value = pageTwo, onValueChange = { pageTwo = it.filter(Char::isDigit).take(3) }, label = { Text("رقم الصفحة الثانية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(value = pageTwo, onValueChange = { pageTwo = toWesternNumerals(it).filter(Char::isDigit).take(3) }, label = { Text("رقم الصفحة الثانية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 ReaderSelector("القارئ الثاني", readers, secondId) { secondId = it }
                 if (error.isNotBlank()) Text(error, color = Color.Red, fontSize = 12.sp)
             }
